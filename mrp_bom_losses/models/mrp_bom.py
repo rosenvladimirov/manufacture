@@ -18,7 +18,7 @@ class MrpBom(models.Model):
     @api.depends('loss', 'product_qty')
     def _compute_product_qty_real(self):
         for rec in self:
-            rec.product_qty_real = rec.product_qty*(1+rec.loss/100)
+            rec.product_qty_real = rec.product_qty * (1 + rec.loss / 100)
 
     loss = fields.Float("Enter The losses by %", help="Please enter the losses by percentage")
     product_qty_real = fields.Float(string="Re-calqulated Qty", compute=_compute_product_qty_real)
@@ -52,14 +52,13 @@ class MrpBom(models.Model):
             recStack[v] = False
             return False
 
-
         boms_done = [(self, {'qty': quantity, 'product': product, 'original_qty': quantity, 'parent_line': False})]
         lines_done = []
         V |= set([product.product_tmpl_id.id])
 
         bom_lines = [(bom_line, product, quantity, False) for bom_line in self.bom_line_ids]
         master_product = product
-        #master_attributes = product.attribute_value_ids
+        # master_attributes = product.attribute_value_ids
         for bom_line in self.bom_line_ids:
             V |= set([bom_line.product_id.product_tmpl_id.id])
             graph[product.product_tmpl_id.id].append(bom_line.product_id.product_tmpl_id.id)
@@ -71,7 +70,8 @@ class MrpBom(models.Model):
             if current_line._skip_bom_line(variant_product):
                 if current_line.use_master:
                     raise UserError(_(
-                        'No match on parent master and child variant!  No match attributes %s!') % (tuple([x.name for x in variant_product.attribute_value_ids]), ))
+                        'No match on parent master and child variant!  No match attributes %s!') % (
+                                    tuple([x.name for x in variant_product.attribute_value_ids]),))
                 continue
             line_quantity = current_qty * current_line.product_qty_real
             line_quantity_real = current_qty * current_line.product_qty
@@ -83,27 +83,54 @@ class MrpBom(models.Model):
                         current_line.product_id = child_product
                         break
 
-            #_logger.info("BOM LINE %s=>%s" % (variant_product.display_name, bom_product.display_name))
-            bom_picking_type = (current_line.block_fallow == False) and False or self.picking_type_id
-            picking_type = (current_line.block_fallow == False) and False or picking_type
-            bom = self._bom_find(product=bom_product, picking_type=picking_type or bom_picking_type, company_id=self.company_id.id)
+            # _logger.info("BOM LINE %s=>%s" % (variant_product.display_name, bom_product.display_name))
+            bom_picking_type = self.picking_type_id
+            if current_line.block_fallow or self._context.get('block_fallow', False):
+                bom_picking_type = False
+                picking_type = False
+            bom = self._bom_find(product=bom_product, picking_type=picking_type or bom_picking_type,
+                                 company_id=self.company_id.id)
             if bom.type == 'phantom' or current_line.type == 'phantom':
-                converted_line_quantity = current_line.product_uom_id._compute_quantity(line_quantity / bom.product_qty, bom.product_uom_id)
-                bom_lines = [(line, bom_product, converted_line_quantity, current_line) for line in bom.bom_line_ids] + bom_lines
+                converted_line_quantity = current_line.product_uom_id._compute_quantity(line_quantity / bom.product_qty,
+                                                                                        bom.product_uom_id)
+                bom_lines = [(line, bom_product, converted_line_quantity, current_line) for line in
+                             bom.bom_line_ids] + bom_lines
                 for bom_line in bom.bom_line_ids:
                     graph[bom_product.product_tmpl_id.id].append(bom_line.product_id.product_tmpl_id.id)
-                    if bom_line.product_id.product_tmpl_id.id in V and check_cycle(bom_line.product_id.product_tmpl_id.id, {key: False for  key in V}, {key: False for  key in V}, graph):
-                        raise UserError(_('Recursion error!  A product with a Bill of Material should not have itself in its BoM or child BoMs!'))
+                    if bom_line.product_id.product_tmpl_id.id in V and check_cycle(
+                            bom_line.product_id.product_tmpl_id.id, {key: False for key in V},
+                            {key: False for key in V}, graph):
+                        raise UserError(_(
+                            'Recursion error!  A product with a Bill of Material should not have itself in its BoM or child BoMs!'))
                     V |= set([bom_line.product_id.product_tmpl_id.id])
-                boms_done.append((bom, {'qty': converted_line_quantity, 'product': bom_product, 'original_qty': quantity, 'parent_line': current_line}))
+                boms_done.append((bom,
+                                  {'qty': converted_line_quantity, 'product': bom_product, 'original_qty': quantity,
+                                   'parent_line': current_line}))
             else:
                 # We round up here because the user expects that if he has to consume a little more, the whole UOM unit
                 # should be consumed.
                 rounding = current_line.product_uom_id.rounding
                 line_quantity = float_round(line_quantity, precision_rounding=rounding, rounding_method='UP')
                 line_quantity_real = float_round(line_quantity_real, precision_rounding=rounding, rounding_method='UP')
-                lines_done.append((current_line, {'qty': line_quantity, 'qty_real': line_quantity_real, 'product': bom_product, 'original_qty': quantity, 'parent_line': parent_line}))
+                lines_done.append((current_line,
+                                   {'qty': line_quantity, 'qty_real': line_quantity_real, 'product': bom_product,
+                                    'original_qty': quantity, 'parent_line': parent_line}))
 
         return boms_done, lines_done
 
+    @api.one
+    @api.depends('product_id', 'bom_id')
+    def _compute_child_bom_id(self):
+        if not self.product_id:
+            self.child_bom_id = False
+        else:
+            bom_picking_type = self.bom_id.picking_type_id
+            if self.block_fallow or self._context.get('block_fallow', False):
+                bom_picking_type = False
+            self.child_bom_id = self.env['mrp.bom']._bom_find(
+                product_tmpl=self.product_id.product_tmpl_id,
+                product=self.product_id,
+                picking_type=bom_picking_type)
+
 mrp_bom_explode.explode = MrpBom.explode
+mrp_bom_explode._compute_child_bom_id = MrpBom._compute_child_bom_id

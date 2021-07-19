@@ -14,21 +14,21 @@
     </record>
 
     <record model="ir.actions.act_window" id="action_mrp_account_moves">
-            <field name="name">Account Moves</field>
-            <field name="type">ir.actions.act_window</field>
-            <field name="res_model">account.move.line</field>
-            <field name="view_type">form</field>
-            <field name="view_mode">tree,form</field>
-            <field name="domain">[('production_id', '=', active_id)]</field>
-        </record>
+        <field name="name">Account Moves</field>
+        <field name="type">ir.actions.act_window</field>
+        <field name="res_model">account.move.line</field>
+        <field name="view_type">form</field>
+        <field name="view_mode">tree,form</field>
+        <field name="domain">[('production_id', '=', active_id)]</field>
+    </record>
 
     <record model="ir.actions.act_window" id="action_mrp_uo_account_moves">
-            <field name="name">Account Moves</field>
-            <field name="type">ir.actions.act_window</field>
-            <field name="res_model">account.move.line</field>
-            <field name="view_type">form</field>
-            <field name="view_mode">tree,form</field>
-            <field name="domain">[('unbuild_order_id', '=', active_id)]</field>
-        </record>
+        <field name="name">Account Moves</field>
+        <field name="type">ir.actions.act_window</field>
+        <field name="res_model">account.move.line</field>
+        <field name="view_type">form</field>
+        <field name="view_mode">tree,form</field>
+        <field name="domain">[('unbuild_order_id', '=', active_id)]</field>
+    </record>
 
 </odoo>

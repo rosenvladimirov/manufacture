@@ -22,9 +22,11 @@ class MrpRoutingWorkcenter(models.Model):
     #costs_hour_real = fields.Float(string="Re-calqulated Direct Cost", compute=_compute_hour_real)
     #costs_hour_fixed_real = fields.Float(string="Re-calqulated Fixed Cost", compute=_compute_hour_real)
 
-    product_id = fields.Many2one(
+    user_product_id = fields.Many2one(
         'product.product', 'Product Variant',
-        domain="[('type', 'in', ['service'])]",
+        help="If a product variant is defined the BOM to calculate cost price for operation.", old_name="product_id")
+    material_product_id = fields.Many2one(
+        'product.product', 'Product Variant',
         help="If a product variant is defined the BOM to calculate cost price for operation.")
     resource_type = fields.Selection([
         ('user', 'Human'),

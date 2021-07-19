@@ -6,8 +6,8 @@ import math
 
 from odoo import api, fields, models, _
 from odoo.addons import decimal_precision as dp
-from odoo.exceptions import AccessError, UserError
-from odoo.tools import float_compare
+from odoo.exceptions import UserError
+from odoo.addons.mrp.models.mrp_production import MrpProduction as mrpproduction
 
 import logging
 _logger = logging.getLogger(__name__)
@@ -32,6 +32,13 @@ class MrpProduction(models.Model):
                                    default='0.0')
     acc_move_line_ids = fields.One2many('account.move.line', 'production_id', string='Account move lines')
     has_account_move = fields.Boolean(compute="_compute_has_account_move")
+    reserved_lot_ids = fields.One2many('stock.production.lot', compute="_compute_reserved_lot_ids")
+    sub_production = fields.Selection([
+        ('normal', 'Only current MO'),
+        ('sub', 'All Sub level'),
+    ], string="Sub production level", copy=True, required=True, help="Please select manufacture order level before save."
+                                        "* Only current MO. Use normal to create only current manufacture order.\n"
+                                        "* All Sub level. Create all Sub level manufacture order.\n")
 
     @api.depends('acc_move_line_ids', 'state')
     def _compute_has_account_move(self):
@@ -47,10 +54,15 @@ class MrpProduction(models.Model):
         """ Little hack to make sure that when you change something on these objects, it gets saved"""
         pass
 
+    @api.multi
+    def _compute_reserved_lot_ids(self):
+        for record in self:
+            record.reserved_lot_ids |= record.raw_move_line_ids.mapped('lot_id').filtered(lambda r: r.product_qty != 0)
+
     @api.depends('workorder_ids')
     def _compute_consumed_move(self):
         for production in self:
-            production.move_consumed_ids = self.env['stock.move'].search([('workorder_id', 'in', self.workorder_ids.ids)])
+            production.move_consumed_ids = self.env['stock.move'].search([('workorder_id', 'in', production.workorder_ids.ids)])
 
     def _generate_raw_move(self, bom_line, line_data):
         self.location_virtual_id = self.product_id.property_stock_production
@@ -80,13 +92,19 @@ class MrpProduction(models.Model):
     @api.multi
     def _calculate_amount(self, consumed_moves= False):
         for production in self:
-            calculate_price = 0.0
             amount = 0.0
-            service_amount = 0.0
+            product_qty = 0.0
             planned_cost = True
+
             for move in production.move_raw_ids:
                 if move.quantity_done > 0:
                     planned_cost = False  # nu au fost facute miscari de stoc
+
+            for move in production.move_finished_ids:
+                product_qty += move.quantity_done
+
+            if planned_cost:
+                product_qty = production.product_qty
 
             if planned_cost:
                 for move in production.move_raw_ids:
@@ -99,42 +117,45 @@ class MrpProduction(models.Model):
                             qty = move.product_uom._compute_quantity(move.product_qty, move.product_id.uom_id) * coef
                         amount += move.price_unit * qty
                 product_qty = production.product_qty
-
             else:
                 if not consumed_moves:
                     consumed_moves = production.move_raw_ids.filtered(lambda x: x.state == 'done')
                 for move in consumed_moves:
                     if move.product_id.type == 'product':
-                        price_unit_uom = move.product_id.standard_price*move.product_id.uom_id.factor/move.product_uom.factor
-                        if move.price_unit != price_unit_uom:
-                            move.write({'price_unit': price_unit_uom})
                         qty = move.quantity_done
                         price_unit = move.price_unit
                         if move.product_uom != move.product_id.uom_id:
+                            price_unit_uom = move.product_id.standard_price * move.product_id.uom_id.factor / move.product_uom.factor
+                            if move.price_unit != price_unit_uom:
+                                move.write({'price_unit': price_unit_uom})
                             qty = move.product_uom._compute_quantity(move.quantity_done, move.product_id.uom_id)
                         amount += abs(price_unit) * qty
+                    elif move.product_id.type == 'consu':
+                        if production.routing_id:
+                            # this is not correct way
+                            # change to link with service product
+                            standard_price = 0.0
+                            for operation in production.routing_id.operation_ids.filtered(lambda r: r.user_product_id == move.product_id or r.material_product_id == move.product_id):
+                                time_cycle = operation.get_time_cycle(quantity=product_qty,
+                                                                      product=production.product_id)
+
+                                cycle_number = math.ceil(product_qty / operation.workcenter_id.capacity)
+                                duration_expected = (operation.workcenter_id.time_start +
+                                                     operation.workcenter_id.time_stop +
+                                                     cycle_number * time_cycle * 100.0 / operation.workcenter_id.time_efficiency)
+                                if operation.resource_type == 'material':
+                                    standard_price += (duration_expected / 60) * operation.workcenter_id.costs_hour
+                                elif operation.resource_type == 'user':
+                                    standard_price += (duration_expected / 60) * operation.user_product_id.standard_price
+                            move.price_unit = standard_price
+                            amount += standard_price
                         #_logger.info("PRICE %s::%s::%s:%s:%s:%s" % (self._context.get('rebuld_try'), self.name, abs(price_unit) * qty, abs(move.price_unit), qty, move.quantity_done))
-                product_qty = 0.0
-                for move in production.move_finished_ids:
-                    product_qty += move.quantity_done
-                if product_qty == 0.0:
-                    product_qty = production.product_qty
-
-            if production.routing_id:
-                for operation in production.routing_id.operation_ids:
-                    time_cycle = operation.get_time_cycle(quantity=product_qty, product=production.product_id)
-
-                    cycle_number = math.ceil(product_qty / operation.workcenter_id.capacity)
-                    duration_expected = (operation.workcenter_id.time_start +
-                                         operation.workcenter_id.time_stop +
-                                         cycle_number * time_cycle * 100.0 / operation.workcenter_id.time_efficiency)
-
-                    amount += (duration_expected / 60) * operation.workcenter_id.costs_hour
 
             amount += production.service_amount
-            calculate_price = amount / product_qty
-            production.calculate_price = calculate_price
             production.amount = amount
+            if product_qty:
+                calculate_price = amount / product_qty
+                production.calculate_price = calculate_price
 
     def _cal_price(self, consumed_moves):
         super(MrpProduction, self)._cal_price(consumed_moves)
@@ -171,7 +192,9 @@ class MrpProduction(models.Model):
 
     @api.multi
     def post_inventory(self):
+        # check for service cost
         self.check_service_invoiced()
+        # this is only to populate raw materials
         return super(MrpProduction, self).post_inventory()
 
     @api.multi
@@ -200,8 +223,32 @@ class MrpProduction(models.Model):
             production.unpost_inventory()
             production._cal_price(production.move_raw_ids.filtered(lambda x: x.state == 'done'))
             for move in production.move_raw_ids.filtered(lambda x: x.state == 'done'):
-                _logger.info("MOVE %s" % move.name)
-                move.with_context(dict(self._context, rebuld_try=True)).rebuild_account_move()
+                # _logger.info("MOVE %s" % move.name)
+                move.with_context(dict(self._context, rebuld_try=True, force_accounting_date=self.date_start)).rebuild_account_move()
             for move in production.move_finished_ids.filtered(lambda x: x.state == 'done'):
-                _logger.info("MOVE %s" % move.name)
-                move.with_context(dict(self._context, rebuld_try=True)).rebuild_account_move()
+                # _logger.info("MOVE %s" % move.name)
+                move.with_context(dict(self._context, rebuld_try=True, force_accounting_date=self.date_start)).rebuild_account_move()
+
+    @api.multi
+    def open_view_consumptions(self):
+        # wiz = self.env['mrp.production.view.consumptions'].create({})
+        view = self.env.ref('barcode_mrp_workorder.mrp_production_line_tree_view')
+        action = self.env.ref('barcode_mrp_workorder.act_mrp_production_line_open').read()[0]
+        action.update({
+            'domain': [('id', 'in', self.production_line_ids.ids)]
+        })
+        return action
+
+    @api.multi
+    def _generate_moves(self):
+        for production in self:
+            production._generate_finished_moves()
+            factor = production.product_uom_id._compute_quantity(production.product_qty, production.bom_id.product_uom_id) / production.bom_id.product_qty
+            boms, lines = production.bom_id.explode(production.product_id, factor, picking_type=production.bom_id.picking_type_id)
+            production._generate_raw_moves(lines)
+            # Check for all draft moves whether they are mto or not
+            production._adjust_procure_method()
+            production.move_raw_ids.with_context(dict(self._context, selection_follow=self.sub_production))._action_confirm()
+        return True
+
+mrpproduction._generate_moves = MrpProduction._generate_moves

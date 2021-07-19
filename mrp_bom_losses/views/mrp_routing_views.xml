@@ -7,8 +7,9 @@
             <field name="inherit_id" ref="mrp.mrp_routing_workcenter_form_view"/>
             <field name="arch" type="xml">
                 <field name="workcenter_id" position="after">
-                    <field name="product_id"/>
                     <field name="resource_type"/>
+                    <field name="material_product_id" domain="[('type', 'in', ['service'])]" attrs="{'invisible': [('resource_type', '=', 'user')]}"/>
+                    <field name="user_product_id" domain="[('type', 'in', ['consu'])]" attrs="{'invisible': [('resource_type', '=', 'material')]}"/>
                 </field>
             </field>
         </record>

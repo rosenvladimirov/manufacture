@@ -10,6 +10,7 @@
     "depends": [
         "mrp",
         "stock_autoprint",
+        "hr",
     ],
     "data": [
         'data/mrp_data.xml',

@@ -1,5 +1,5 @@
 # -*- coding: utf-8 -*-
-# License AGPL-3 - See http://www.gnu.org/licenses/agpl-3.0.html
+# Part of Odoo. See LICENSE file for full copyright and licensing details.
 
 {
     "name": "Losses in Bill of Materials",
@@ -9,6 +9,8 @@
     "category": "Tools",
     "depends": [
         "mrp",
+        "barcode_mrp_workorder",
+        "mrp_production_service",
         #"mrp_workcenter_costing",
     ],
     "data": [

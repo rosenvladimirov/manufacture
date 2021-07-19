@@ -22,15 +22,31 @@
                         context="{'default_workorder_id': active_id}"
                         attrs="{'invisible': ['|', '|', '|', ('is_produced', '=', True), ('working_state', '=', 'blocked'), ('state', '!=', 'progress'), ('is_user_working', '=', False)]}"/>
             </xpath>
-            <xpath expr="//notebook/page[2]" position="after">
-                <page string="Finished produced lots" attrs="{'invisible': [('finished_move_line_ids', '=', [])]}">
-                    <field name="finished_move_line_ids" attrs="{'readonly': True, 'invisible': [('finished_move_line_ids', '=', [])]}">
+            <xpath expr="//notebook" position="inside">
+                <page name="overview" string="Production overview">
+                    <separator name="finished" string="Finished products" attrs="{'invisible': [('finished_move_line_ids', '=', [])]}"/>
+                    <field name="finished_move_line_ids" nolabel="1" attrs="{'readonly': True, 'invisible': [('finished_move_line_ids', '=', [])]}">
                         <tree>
                             <field name="product_id" invisible="1"/>
                             <field name="lot_id" groups="stock.group_production_lot" domain="[('product_id', '=', product_id)]" context="{'default_product_id': product_id}" attrs="{'invisible': [('lots_visible', '=', False)]}"/>
                             <field name="product_uom_id" groups="product.group_uom"/>
                             <field name="qty_done"/>
                             <field name="lots_visible" invisible="1"/>
+                        </tree>
+                    </field>
+                    <separator name="raws" string="Consumed components" attrs="{'readonly': True, 'invisible': [('production_move_raw_ids', '=', [])]}"/>
+                    <field name="production_move_raw_ids" nolabel="1" attrs="{'readonly': True, 'invisible': [('production_move_raw_ids', '=', [])]}">
+                        <tree delete="0" >
+                            <field name="product_id"/>
+                            <field name="product_uom" />
+                            <field name="needs_lots"/>
+                            <field name="location_dest_id"/>
+                            <field name="bom_product_qty" string="BOM Consume"/>
+                            <field name="product_uom_qty" string="To Consume"/>
+                            <field name="reserved_availability" string="Reserved"/>
+                            <field name="bom_unit_factor" string="From BOM"/>
+                            <field name="quantity_done" string="Consumed"/>
+                            <field name="state" invisible="1" force_save="1"/>
                         </tree>
                     </field>
                 </page>

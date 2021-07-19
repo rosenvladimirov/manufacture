@@ -12,6 +12,6 @@ class StockMoveLine(models.Model):
     @api.multi
     def write(self, vals):
         for record in self:
-            if record.workorder_id and not self.lot_produced_id and vals.get('lot_produced_id'):
-                vals['date'] = fields.Datetime.now
+            if record.workorder_id and not record.lot_produced_id and vals.get('lot_produced_id'):
+                vals['date'] = fields.Datetime.now()
         return super(StockMoveLine, self).write(vals)

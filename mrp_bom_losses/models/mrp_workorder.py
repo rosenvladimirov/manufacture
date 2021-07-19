@@ -19,6 +19,9 @@ class MrpWorkorder(models.Model):
     finished_move_line_ids = fields.One2many(
         'stock.move.line', compute='_compute_lines', inverse='_inverse_lines', string="Finished Product"
         )
+    production_move_raw_ids = fields.One2many(
+        'stock.move', string="Production move raw", compute="_compute_production_move_raw_ids"
+        )
 
     @api.depends('production_id.product_id.tracking')
     def _compute_show_lots(self):
@@ -31,6 +34,11 @@ class MrpWorkorder(models.Model):
         for workorder in self:
             production = workorder.production_id
             workorder.move_finished_ids = production.move_finished_ids
+
+    @api.depends('production_id.move_raw_ids')
+    def _compute_production_move_raw_ids(self):
+        for wo in self:
+            wo.production_move_raw_ids = wo.production_id.move_raw_ids.filtered(lambda r: r.operation_id == wo.operation_id)
 
     def _inverse_lines(self):
         """ Little hack to make sure that when you change something on these objects, it gets saved"""

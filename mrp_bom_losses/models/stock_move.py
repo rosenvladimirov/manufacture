@@ -31,3 +31,13 @@ class StockMove(models.Model):
             elif self.consume_unbuild_id:
                 line[2]['unbuild_order_id'] = self.consume_unbuild_id.id
         return res
+
+    # def _prepare_procurement_values(self):
+    #     values = super(StockMove, self)._prepare_procurement_values()
+    #     for move in self:
+    #         if self._context.get('selection_follow', 'normal') == 'sub' and 'bom_id' not in values and len(move.product_id.product_tmpl_id.bom_ids.ids):
+    #             if move.product_id.product_tmpl_id.bom_ids[0]
+    #             values.update({
+    #                 'bom_id': move.product_id.product_tmpl_id.bom_ids[0],
+    #             })
+    #     return values

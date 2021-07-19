@@ -5,6 +5,9 @@ from datetime import datetime
 from odoo import api, fields, models, _
 from odoo.exceptions import UserError
 
+import logging
+_logger = logging.getLogger(__name__)
+
 
 class MrpWorkorder(models.Model):
     _inherit = 'mrp.workorder'
@@ -50,7 +53,7 @@ class MrpWorkorder(models.Model):
     @api.model
     def create(self, values):
         if values.get("name"):
-            values['name'] = "%s(%s)" (values['name'], self.env['ir.sequence'].next_by_code('mrp.workorder'))
+            values['name'] = "%s(%s)" % (values['name'], self.env['ir.sequence'].next_by_code('mrp.workorder'))
         if not values.get('name', False) or values['name'] == _('New'):
             values['name'] = self.env['ir.sequence'].next_by_code('mrp.workorder') or _('New')
         return super(MrpWorkorder, self).create(values)

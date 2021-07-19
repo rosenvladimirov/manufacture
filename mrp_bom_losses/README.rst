@@ -26,6 +26,8 @@ Usage
 2. Edit an existing BoM.
 3. Fill in the Notes field on tab Notes.
 
+To calculate cost on working hour resource like the machine working hour or human working hour configure the products with consumption type and setup standard price them. For human resource cost use standard price from product with consumption type. For machine hour price enter in form workcenter cost per hour.
+
 .. image:: https://odoo-community.org/website/image/ir.attachment/5784_f2813bd/datas
    :alt: Try me on Runbot
    :target: https://runbot.odoo-community.org/runbot/129/9.0

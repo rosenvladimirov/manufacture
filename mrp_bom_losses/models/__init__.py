@@ -9,3 +9,4 @@ from . import mrp_workorder
 from . import stock_move
 from . import account
 from . import mrp_workcenter
+from . import procurement
