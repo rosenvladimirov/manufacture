@@ -1,0 +1,107 @@
+# -*- coding: utf-8 -*-
+# Part of Odoo. See LICENSE file for full copyright and licensing details.
+
+from odoo import api, fields, models, _
+from itertools import groupby
+import logging
+
+from odoo.exceptions import UserError
+
+_logger = logging.getLogger(__name__)
+
+
+class StockMoveLine(models.Model):
+    _inherit = 'stock.move.line'
+
+    split_product_id = fields.Many2one('mrp.production.split', 'Split final product')
+    hold_workorder_id = fields.Many2one('mrp.workorder', 'Work Order')
+
+    def _check_for_split(self):
+        if self.workorder_id and self.workorder_id.use_many_from_one:
+            row = 0
+            curr_lot_id = self.lot_id
+            line_to_update = self
+            sum_trac_lines = self.env['mrp.europlacer.trac.line']
+            wo = self.workorder_id
+            lot_obj = self.env['stock.production.lot']
+            # try to found in europlacer tac files
+            # track_id = self.env['europlacer.trac'].search([('product_id', '=', self.product_id.id),
+            #                                                ('dummy_batch', '=', self.lot_id.name)
+            #                                                ])
+            # track_id = self.env['mrp.europlacer.trac'].search([
+            #     ('dummy_batch', '=', self.lot_id.name),
+            #     ('mrp_production_id', '=', self.workorder_id.production_id.id)])
+            track_id = self.workorder_id.production_id.trac_ids.filtered(lambda r: r.dummy_batch == self.lot_id.name)
+            # _logger.info("WO %s(%s):%s" % (wo, track_id, self.lot_id.name))
+
+            for trac_lines in track_id:
+                sum_trac_lines |= trac_lines.mapped('lines')
+
+            for lot, line in groupby(sum_trac_lines.sorted(lambda r: r.dummy_product_sn), lambda r: r.dummy_product_sn):
+                row += 1
+                lot_id = lot_obj.search(
+                    [('product_id', '=', wo.product_id.id), ('name', '=', lot)])  # dummy_product_sn
+                if not lot_id:
+                    lot_id = lot_obj.create({
+                        'name': lot,
+                        'product_id': wo.product_id.id,
+                        'product_uom_id': wo.product_id.product_tmpl_id.uom_id.id
+                    })
+                    # if len(wo.split_production_ids.filtered(lambda r: r.product_id == wo.product_id and r.lot_id == lot_id).ids) == 0:
+                    wo.split_production_ids += wo.split_production_ids.new({
+                        'product_id': wo.product_id.id,
+                        'lot_id': lot_id.id,
+                        'qty_done': 1.0,
+                        # 'workorder_id': wo.id,
+                        # 'operation_id': wo.operation_id.id,
+                    })
+                    # _logger.info("ADDED SPLIT %s" % wo.split_production_ids)
+                    if row == 1:
+                        self.qty_done = self.move_id.unit_factor
+                        _logger.info("LOT %s" % self.lot_id.name)
+                    else:
+                        res_move_line = self._convert_to_write(self._cache)
+                        res_move_line.update({
+                            'qty_done': self.move_id.unit_factor,
+                            # 'workorder_id': wo.id,
+                            # 'hold_workorder_id': wo.id,
+                        })
+                        new_row = wo.active_move_line_ids.new(res_move_line)
+                        wo.active_move_line_ids += new_row
+                        line_to_update |= new_row
+                    # _logger.info("NEW LINE wo::%s:(%s)" % (wo, res_move_line))
+                    # _logger.info("ADDED %s:%s" % (wo.split_production_ids, wo.active_move_line_ids))
+                else:
+                    raise UserError(_(
+                        'Using LOT/SN for panel used before.'))
+            # line_to_update.update({'lot_id': curr_lot_id.id})
+            if self.product_id.tracking == 'serial':
+                sum_compare = sum([x.qty_done for x in line_to_update])
+                if sum_compare > 1:
+                    self.qty_done -= sum_compare - 1
+            # for line_up in line_to_update:
+            #     _logger.info("UPDATE %s" % line_up.lot_id)
+
+    @api.onchange('lot_name', 'lot_id')
+    @api.depends('workorder_id.split_production_ids', 'workorder_id.active_move_line_ids')
+    def onchange_serial_number(self):
+        rtrn = super(StockMoveLine, self).onchange_serial_number()
+        for record in self:
+            if (record.lot_id or record.lot_name) and record.workorder_id and record.workorder_id.use_many_from_one and not self._context.get('block_split'):
+                record._check_for_split()
+        return rtrn
+
+    # @api.multi
+    # def write(self, vals):
+    #     rtrn = super(StockMoveLine, self).write(vals)
+    #     for record in self:
+    #         if 'lot_id' in vals or 'lot_name' in vals:
+    #             record.onchange_serial_number()
+    #     return rtrn
+    #
+    # @api.model
+    # def create(self, values):
+    #     rtrn = super(StockMoveLine, self).create(values)
+    #     if 'lot_id' in values or 'lot_name' in values:
+    #         rtrn.onchange_serial_number()
+    #     return rtrn
