@@ -32,6 +32,41 @@ class StockMove(models.Model):
                 line[2]['unbuild_order_id'] = self.consume_unbuild_id.id
         return res
 
+    @api.multi
+    def _account_entry_move_consumption(self):
+        for move in self:
+            if move.restrict_partner_id:
+                continue
+            if not move.workorder_id:
+                continue
+            amount = move.price_unit*move.quantity_done
+            company_from = move._is_out() and move.mapped('move_line_ids.location_id.company_id') or False
+            company_to = move._is_in() and move.mapped('move_line_ids.location_dest_id.company_id') or False
+            if move._is_in():
+                journal_id, acc_src, acc_dest, acc_valuation = move._get_accounting_data_for_valuation()
+                move.with_context(force_company=company_to.id,
+                                  force_valuation_amount=amount,
+                                  forced_quantity=move.quantity_done)._create_account_move_line(acc_src, acc_valuation,
+                                                                                                journal_id)
+            if move._is_out():
+                journal_id, acc_src, acc_dest, acc_valuation = move._get_accounting_data_for_valuation()
+                move.with_context(force_company=company_from.id,
+                                  force_valuation_amount=amount,
+                                  forced_quantity=move.quantity_done)._create_account_move_line(acc_valuation, acc_dest,
+                                                                                                journal_id)
+            if move.company_id.anglo_saxon_accounting:
+                journal_id, acc_src, acc_dest, acc_valuation = move._get_accounting_data_for_valuation()
+                if move._is_dropshipped():
+                    move.with_context(force_company=move.company_id.id,
+                                      force_valuation_amount=amount,
+                                      forced_quantity=move.quantity_done)._create_account_move_line(acc_src, acc_dest,
+                                                                                                    journal_id)
+                elif move._is_dropshipped_returned():
+                    move.with_context(force_company=move.company_id.id,
+                                      force_valuation_amount=amount,
+                                      forced_quantity=move.quantity_done)._create_account_move_line(acc_dest, acc_src,
+                                                                                                    journal_id)
+
     # def _prepare_procurement_values(self):
     #     values = super(StockMove, self)._prepare_procurement_values()
     #     for move in self:

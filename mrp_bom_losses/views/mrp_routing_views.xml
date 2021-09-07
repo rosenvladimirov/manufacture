@@ -8,8 +8,8 @@
             <field name="arch" type="xml">
                 <field name="workcenter_id" position="after">
                     <field name="resource_type"/>
-                    <field name="material_product_id" domain="[('type', 'in', ['service'])]" attrs="{'invisible': [('resource_type', '=', 'user')]}"/>
-                    <field name="user_product_id" domain="[('type', 'in', ['consu'])]" attrs="{'invisible': [('resource_type', '=', 'material')]}"/>
+                    <field name="material_product_id" domain="[('type', 'in', ['service', 'consu'])]" attrs="{'invisible': [('resource_type', '=', 'user')]}"/>
+                    <field name="user_product_id" domain="[('type', 'in', ['service', 'consu'])]" attrs="{'invisible': [('resource_type', '=', 'material')]}"/>
                 </field>
             </field>
         </record>

@@ -23,12 +23,13 @@ class MrpRoutingWorkcenter(models.Model):
     #costs_hour_fixed_real = fields.Float(string="Re-calqulated Fixed Cost", compute=_compute_hour_real)
 
     user_product_id = fields.Many2one(
-        'product.product', 'Product Variant',
+        'product.product', 'Labor Cost',
         help="If a product variant is defined the BOM to calculate cost price for operation.", old_name="product_id")
     material_product_id = fields.Many2one(
-        'product.product', 'Product Variant',
+        'product.product', 'Equipment cost',
         help="If a product variant is defined the BOM to calculate cost price for operation.")
     resource_type = fields.Selection([
+        ('both', 'Both Human and Material (Equipment)'),
         ('user', 'Human'),
         ('material', 'Material')], string='Resource Type',
         default='material', required=True)

@@ -53,8 +53,8 @@ class QcInspection(models.Model):
         qty_checked = 0.0
 
         if trigger:
-            domain_tmpl = [('trigger', '=', trigger.trigger.id), ('product_template', '=', product_id.product_tmpl_id.id)]
-            domain_categ = [('trigger', '=', trigger.trigger.id), ('product_category', '=', product_id.categ_id.id)]
+            domain_tmpl = [('trigger', '=', trigger.trigger.id), ('product_template', '=', product_id.product_tmpl_id.id), ('test', '=', trigger.test.id)]
+            domain_categ = [('trigger', '=', trigger.trigger.id), ('product_category', '=', product_id.categ_id.id), ('test', '=', trigger.test.id)]
         else:
             domain_tmpl = [('product_template', '=', product_id.product_tmpl_id.id)]
             domain_categ = [('product_category', '=', product_id.categ_id.id)]

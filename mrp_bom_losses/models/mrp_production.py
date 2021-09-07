@@ -3,6 +3,7 @@
 
 from collections import defaultdict
 import math
+from statistics import mean
 
 from odoo import api, fields, models, _
 from odoo.addons import decimal_precision as dp
@@ -108,47 +109,65 @@ class MrpProduction(models.Model):
 
             if planned_cost:
                 for move in production.move_raw_ids:
-                    if move.product_id.type == 'product':
+                    if move.product_id.type in ('product', 'consu'):
                         coef = 0
                         if move.bom_line_id:
                             coef = 1+move.bom_line_id.loss/100
                         qty = move.product_qty + move.product_qty * coef
                         if move.product_uom != move.product_id.uom_id:
                             qty = move.product_uom._compute_quantity(move.product_qty, move.product_id.uom_id) * coef
-                        amount += move.price_unit * qty
+                        operations = production.routing_id.operation_ids.filtered(lambda r: r.user_product_id == move.product_id or r.material_product_id == move.product_id)
+                        operation_products = [x.user_product_id for x in operations]
+                        operation_products += [x.material_product_id for x in operations]
+                        time_cycle_manual = [x.time_cycle_manual for x in operations if x.time_cycle == 'manual']
+                        if move.product_id in operation_products and time_cycle_manual:
+                            move.price_unit * qty * mean(time_cycle_manual)
+                        else:
+                            amount += move.price_unit * qty
                 product_qty = production.product_qty
             else:
                 if not consumed_moves:
                     consumed_moves = production.move_raw_ids.filtered(lambda x: x.state == 'done')
                 for move in consumed_moves:
-                    if move.product_id.type == 'product':
+                    if move.product_id.type in ('product', 'consu'):
                         qty = move.quantity_done
                         price_unit = move.price_unit
+
+                        if move.quantity_done == 0.0 and production.operation_id and \
+                                (move.workorder_id.operation_id.user_product_id == move.product_id or
+                                 move.workorder_id.operation_id.material_product_id == move.product_id):
+                            cycle_number = math.ceil(product_qty / move.workorder_id.operation_id.workcenter_id.capacity)
+                            time_cycle = move.workorder_id.operation_id.get_time_cycle(quantity=product_qty, product=production.product_id)
+                            duration_expected = (cycle_number * time_cycle * 100.0 / move.workorder_id.operation_id.workcenter_id.time_efficiency)
+                            qty = move.bom_line_id.product_qty * duration_expected * 60
+
                         if move.product_uom != move.product_id.uom_id:
                             price_unit_uom = move.product_id.standard_price * move.product_id.uom_id.factor / move.product_uom.factor
                             if move.price_unit != price_unit_uom:
                                 move.write({'price_unit': price_unit_uom})
-                            qty = move.product_uom._compute_quantity(move.quantity_done, move.product_id.uom_id)
+                            qty = move.product_uom._compute_quantity(qty, move.product_id.uom_id)
                         amount += abs(price_unit) * qty
-                    elif move.product_id.type == 'consu':
-                        if production.routing_id:
-                            # this is not correct way
-                            # change to link with service product
-                            standard_price = 0.0
-                            for operation in production.routing_id.operation_ids.filtered(lambda r: r.user_product_id == move.product_id or r.material_product_id == move.product_id):
-                                time_cycle = operation.get_time_cycle(quantity=product_qty,
-                                                                      product=production.product_id)
-
-                                cycle_number = math.ceil(product_qty / operation.workcenter_id.capacity)
-                                duration_expected = (operation.workcenter_id.time_start +
-                                                     operation.workcenter_id.time_stop +
-                                                     cycle_number * time_cycle * 100.0 / operation.workcenter_id.time_efficiency)
-                                if operation.resource_type == 'material':
-                                    standard_price += (duration_expected / 60) * operation.workcenter_id.costs_hour
-                                elif operation.resource_type == 'user':
-                                    standard_price += (duration_expected / 60) * operation.user_product_id.standard_price
-                            move.price_unit = standard_price
-                            amount += standard_price
+                    # elif move.product_id.type == 'consu':
+                    #     if production.routing_id:
+                    #         # this is not correct way
+                    #         # change to link with service product
+                    #         # standard_price = 0.0
+                    #         # for operation in production.routing_id.operation_ids.filtered(lambda r: r.user_product_id == move.product_id or r.material_product_id == move.product_id):
+                    #         #     time_cycle = operation.get_time_cycle(quantity=product_qty,
+                    #         #                                           product=production.product_id)
+                    #         #
+                    #         #     cycle_number = math.ceil(product_qty / operation.workcenter_id.capacity)
+                    #         #     duration_expected = (operation.workcenter_id.time_start +
+                    #         #                          operation.workcenter_id.time_stop +
+                    #         #                          cycle_number * time_cycle * 100.0 / operation.workcenter_id.time_efficiency)
+                    #         #     if operation.resource_type == 'material':
+                    #         #         standard_price += (duration_expected / 60) * operation.workcenter_id.costs_hour
+                    #         #     elif operation.resource_type == 'user':
+                    #         #         standard_price += (duration_expected / 60) * operation.user_product_id.standard_price
+                    #         # move.price_unit = standard_price
+                    #         qty = move.quantity_done
+                    #         price_unit = move.price_unit
+                    #         amount += abs(price_unit) * qty
                         #_logger.info("PRICE %s::%s::%s:%s:%s:%s" % (self._context.get('rebuld_try'), self.name, abs(price_unit) * qty, abs(move.price_unit), qty, move.quantity_done))
 
             amount += production.service_amount
@@ -193,7 +212,15 @@ class MrpProduction(models.Model):
     @api.multi
     def post_inventory(self):
         # check for service cost
-        self.check_service_invoiced()
+        for record in self:
+            record.check_service_invoiced()
+            moves_to_do = record.move_raw_ids.filtered(
+                lambda r: r.state not in ('done', 'cancel') and r.product_id.type == 'consu' and r.quantity_done > 0 and r.price_unit != 0.0)
+            for move in moves_to_do.filtered(lambda m: m.product_qty == 0.0 and m.quantity_done > 0):
+                move.product_uom_qty = move.quantity_done
+            for move in moves_to_do:
+                move._account_entry_move_consumption()
+
         # this is only to populate raw materials
         return super(MrpProduction, self).post_inventory()
 

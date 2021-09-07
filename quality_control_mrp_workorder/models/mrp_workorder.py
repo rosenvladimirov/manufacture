@@ -41,13 +41,15 @@ class MrpWorkorder(models.Model):
                     trigger_lines = trigger_lines.union(
                         self.env[model].get_trigger_line_for_product(
                             qc_trigger, wo.product_id))
+                _logger.info("TRIGERS %s" % trigger_lines)
                 for trigger_line in _filter_trigger_lines(trigger_lines):
-                    # _logger.info("TEST %s" % trigger_line)
+                    _logger.info("TEST %s:%s:%s" % (trigger_line, trigger_line.test.operation_id, wo.operation_id))
                     if trigger_line.test.operation_id != wo.operation_id:
                         continue
                     inspection = False
                     plan_id, qty_checked = self.env['qc.inspection'].get_plan_solutions(wo.qty_producing,
                                                                                         wo.product_id, False, trigger_line)
+                    _logger.info("PLAN %s->%s" % (plan_id, qty_checked))
                     if plan_id:
                         for level in plan_id.plan_ids:
                             if level.qty_checked != 0:
