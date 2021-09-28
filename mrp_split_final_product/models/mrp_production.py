@@ -36,11 +36,26 @@ class MecMrpProduction(models.Model):
 
     @api.multi
     @job
-    def fill_europlacer(self, trac_links):
+    def fill_europlacer(self, trac_links, production_id=None):
         for record in self:
-            record.trac_ids = self.env['mrp.europlacer.trac']
-            record.track_ready = 'normal'
-            _logger.info("START PREPARE TRACKS %s(%s)" % (trac_links, record.track_ready))
+            production = record
+            if production_id is not None:
+                production = production_id
+            else:
+                trac_new = ""
+                for trac in trac_links.split(","):
+                    trac = trac.strip()
+                    production_tmp = self.env['mrp.production'].search([('name', '=', trac)], limit=1)
+                    if production_tmp and not production_tmp.trac_ids:
+                        trac_new += production_tmp.name
+                if trac_new:
+                    trac_links = trac_new
+                else:
+                    return False
+
+            production.trac_ids = self.env['mrp.europlacer.trac']
+            production.track_ready = 'normal'
+            _logger.info("START PREPARE TRACKS %s(%s)" % (trac_links, production.track_ready))
 
             for trac in trac_links.split(","):
                 trac = trac.strip()
@@ -57,17 +72,17 @@ warehouse_id, location_id, workcenter_id, dummy_workcenter_id, partner_id, error
 location_dest_id, stage_id, %s AS uid, %s AS create_date
 FROM europlacer_trac
 WHERE dummy_production_id = %s)"""
-                res = self._cr.execute(query, (record.id, self.env.uid, fields.Date().today() + ' 00:00:00', trac, ))
+                res = self._cr.execute(query, (production.id, self.env.uid, fields.Date().today() + ' 00:00:00', trac, ))
 
                 query = """SELECT id
 FROM mrp_europlacer_trac
 WHERE mrp_production_id = %s"""
-                res = self._cr.execute(query, (record.id,))
+                res = self._cr.execute(query, (production.id,))
                 track_ids = self._cr.dictfetchall()
 
                 for track_old in self.env['mrp.europlacer.trac'].browse([x['id'] for x in track_ids]):
                     # track_old.lines = self.env['mrp.europlacer.trac.line']
-                    record.track_ready = 'blocked'
+                    production.track_ready = 'blocked'
                     old_id = track_old.old_id
                     _logger.info("TRACK %s:(%s)" % (track_old.id, old_id.id,))
                     query = """INSERT INTO mrp_europlacer_trac_line
@@ -92,8 +107,9 @@ WHERE mrp_trac_id = %s"""
                     track_line_ids = self._cr.dictfetchall()
                     track_old.lines |= self.env['mrp.europlacer.trac.line'].browse([x['id'] for x in track_line_ids])
                     _logger.info("LINE %s:%s(%s)" % (track_old, old_id, len(track_old.lines.ids)))
-            if record.track_ready == 'blocked':
-                record.track_ready = 'done'
+            if production.track_ready == 'blocked':
+                production.track_ready = 'done'
+        return True
 
     @api.model
     def create(self, vals):
@@ -111,7 +127,7 @@ WHERE mrp_trac_id = %s"""
         return res
 
 
-class MrpEuroplacerTrac(models.TransientModel):
+class MrpEuroplacerTrac(models.Model):
     _name = "mrp.europlacer.trac"
 
     mrp_production_id = fields.Many2one('mrp.production', 'Production')
@@ -195,7 +211,7 @@ class MrpEuroplacerTrac(models.TransientModel):
             self.sudo().browse(ids).unlink()
 
 
-class MrpEuroplacerTracLine(models.TransientModel):
+class MrpEuroplacerTracLine(models.Model):
     _name = "mrp.europlacer.trac.line"
     _description = "Europlacer The Traceability option lines"
 
