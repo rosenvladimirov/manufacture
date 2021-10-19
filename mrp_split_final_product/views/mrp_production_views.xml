@@ -8,6 +8,7 @@
             <field name="arch" type="xml">
                 <xpath expr="//field[@name='product_id']" position="after">
                     <field name="trac_links" attrs="{'invisible': [('track_ready', '=', 'done')]}"/>
+                    <field name="production_links_ids"/>
                     <field name="track_ready" widget="state_selection"/>
                     <field name="trac_ids" invisible="1" force_save="1"/>
                 </xpath>

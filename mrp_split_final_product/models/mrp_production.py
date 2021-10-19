@@ -15,6 +15,7 @@ class MecMrpProduction(models.Model):
     _inherit = 'mrp.production'
 
     trac_links = fields.Char('Europlacer trac batch', copy=False)
+    production_links_ids = fields.Many2many('mrp.production', "Europlacer trac's batch")
     trac_ids = fields.One2many('mrp.europlacer.trac', 'mrp_production_id', string='Europlacer tracs')
     track_ready = fields.Selection([
         ('normal', 'Grey'),
@@ -31,34 +32,28 @@ class MecMrpProduction(models.Model):
     @api.multi
     def _compute_track_ready(self):
         for record in self:
-            if len(record.trac_ids.ids) > 0 and record.track_ready != 'done':
+            if len(record.trac_ids.ids) > 0 and record.track_ready != 'done' \
+                    or any([x for x in record.production_links_ids if x.track_ready == 'done']):
                 record.track_ready = 'done'
 
     @api.multi
     @job
-    def fill_europlacer(self, trac_links, production_id=None):
+    def fill_europlacer(self, production_id=None, production_links_ids=None):
         for record in self:
+            if production_links_ids is None:
+                production_links_ids = self.env['mrp.production']
             production = record
             if production_id is not None:
                 production = production_id
-            else:
-                trac_new = ""
-                for trac in trac_links.split(","):
-                    trac = trac.strip()
-                    production_tmp = self.env['mrp.production'].search([('name', '=', trac)], limit=1)
-                    if production_tmp and not production_tmp.trac_ids:
-                        trac_new += production_tmp.name
-                if trac_new:
-                    trac_links = trac_new
-                else:
-                    return False
+                production_links_ids = self.env['mrp.production']
+            production_links_ids |= production
 
             production.trac_ids = self.env['mrp.europlacer.trac']
             production.track_ready = 'normal'
-            _logger.info("START PREPARE TRACKS %s(%s)" % (trac_links, production.track_ready))
+            _logger.info("START PREPARE TRACKS %s(%s)" % (production_id, production.track_ready))
 
-            for trac in trac_links.split(","):
-                trac = trac.strip()
+            for trac_id in production_links_ids:
+                trac = trac_id.name
                 query = """INSERT INTO mrp_europlacer_trac
 (mrp_production_id, old_id, name, filename, begin_date_trac, dummy_begin_date, end_date_trac, dummy_end_date, product_id,
 dummy_product_id, dummy_barcode, batch, production_id, dummy_production_id, final_lot_id, dummy_batch,
@@ -113,17 +108,35 @@ WHERE mrp_trac_id = %s"""
 
     @api.model
     def create(self, vals):
-        res = super(MecMrpProduction, self).create(vals)
         if vals.get('trac_links'):
-            res.with_delay().fill_europlacer(vals.get('trac_links'))
+            production_links_ids = self.env['mrp.production']
+            for trac in vals['trac_links'].split(","):
+                trac = trac.strip()
+                production_tmp = self.env['mrp.production'].search([('name', '=', trac)], limit=1)
+                if production_tmp:
+                    production_links_ids += production_tmp
+            if len(production_links_ids.ids) > 1:
+                vals['production_links_ids'] = [(6, False, production_links_ids.ids)]
+        res = super(MecMrpProduction, self).create(vals)
+        if len(res.trac_links_ids.ids) > 0:
+            res.with_delay().fill_europlacer(production_links_ids=res.production_links_ids)
         return res
 
     @api.multi
     def write(self, vals):
-        res = super(MecMrpProduction, self).write(vals)
         if vals.get('trac_links'):
-            for record in self:
-                record.with_delay().fill_europlacer(vals.get('trac_links'))
+            production_links_ids = self.env['mrp.production']
+            for trac in vals['trac_links'].split(","):
+                trac = trac.strip()
+                production_tmp = self.env['mrp.production'].search([('name', '=', trac)], limit=1)
+                if production_tmp:
+                    production_links_ids += production_tmp
+            if len(production_links_ids.ids) > 1:
+                vals['production_links_ids'] = [(6, False, production_links_ids.ids)]
+        res = super(MecMrpProduction, self).write(vals)
+        for record in self:
+            if len(record.trac_links_ids.ids) > 0:
+                record.with_delay().fill_europlacer(production_links_ids=res.production_links_ids)
         return res
 
 

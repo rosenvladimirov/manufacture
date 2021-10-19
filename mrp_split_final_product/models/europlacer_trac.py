@@ -25,4 +25,4 @@ class EuroplacerTrac(models.Model):
                 production.update([trac.production_id.id])
         for production_id in self.env['mrp.production'].browse(list(production)):
             _logger.info("FILL %s" % production_id)
-            production_id.fill_europlacer(production_id.name, production_id=production_id)
+            production_id.fill_europlacer(production_id=production_id)
