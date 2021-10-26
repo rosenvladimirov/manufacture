@@ -21,25 +21,29 @@ class StockMoveLine(models.Model):
             row = 0
             curr_lot_id = self.lot_id
             line_to_update = self
+            lot_obj = self.env['stock.production.lot']
+            track_id = self.env['mrp.europlacer.trac']
             sum_trac_lines = self.env['mrp.europlacer.trac.line']
             wo = self.workorder_id
-            lot_obj = self.env['stock.production.lot']
 
-            track_id = self.workorder_id.production_id.trac_ids.filtered(lambda r: r.dummy_batch == self.lot_id.name)
+            # track_id = self.workorder_id.production_id.trac_ids.filtered(lambda r: r.dummy_batch == self.lot_id.name)
+            production_ids = self.workorder_id.production_id.production_links_ids
+            for production_id in production_ids:
+                track_id |= production_id.mrp_production_id.trac_ids
             # _logger.info("WO %s(%s):%s" % (wo, track_id, self.lot_id.name))
 
             for trac_lines in track_id:
                 sum_trac_lines |= trac_lines.mapped('lines')
 
             # try to search in other production orders
-            for trac in self.workorder_id.production_id.trac_links.split(","):
-                production_ids = self.env['mrp.production'].search([('name', '=', trac)])
-                for production_id in production_ids:
-                    _logger.info("PRODUCTION %s" % production_id)
-                    track_id = production_id.trac_ids.filtered(
-                        lambda r: r.dummy_batch == self.lot_id.name)
-                    for trac_lines in track_id:
-                        sum_trac_lines |= trac_lines.mapped('lines')
+            # for trac in self.workorder_id.production_id.trac_links.split(","):
+            #     production_ids = self.env['mrp.production'].search([('name', '=', trac)])
+            #     for production_id in production_ids:
+            #         _logger.info("PRODUCTION %s" % production_id)
+            #         track_id = production_id.trac_ids.filtered(
+            #             lambda r: r.dummy_batch == self.lot_id.name)
+            #         for trac_lines in track_id:
+            #             sum_trac_lines |= trac_lines.mapped('lines')
             _logger.info("SPLIT %s" % sum_trac_lines)
             for lot, line in groupby(sum_trac_lines.sorted(lambda r: r.dummy_product_sn), lambda r: r.dummy_product_sn):
                 row += 1

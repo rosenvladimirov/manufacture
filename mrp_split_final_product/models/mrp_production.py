@@ -15,7 +15,7 @@ class MecMrpProduction(models.Model):
     _inherit = 'mrp.production'
 
     trac_links = fields.Char('Europlacer trac batch', copy=False)
-    production_links_ids = fields.Many2many('mrp.production', "Europlacer trac's batch")
+    production_links_ids = fields.Many2many('mrp.production.trac', string="Europlacer trac's batch")
     trac_ids = fields.One2many('mrp.europlacer.trac', 'mrp_production_id', string='Europlacer tracs')
     track_ready = fields.Selection([
         ('normal', 'Grey'),
@@ -33,7 +33,7 @@ class MecMrpProduction(models.Model):
     def _compute_track_ready(self):
         for record in self:
             if len(record.trac_ids.ids) > 0 and record.track_ready != 'done' \
-                    or any([x for x in record.production_links_ids if x.track_ready == 'done']):
+                    or any([x for x in record.production_links_ids if x.mrp_production_id.track_ready == 'done']):
                 record.track_ready = 'done'
 
     @api.multi
@@ -116,10 +116,10 @@ WHERE mrp_trac_id = %s"""
                 if production_tmp:
                     production_links_ids += production_tmp
             if len(production_links_ids.ids) > 1:
-                vals['production_links_ids'] = [(6, False, production_links_ids.ids)]
+                vals['production_links_ids'] = [(0, False, {'mrp_production_id': x.id}) for x in production_links_ids]
         res = super(MecMrpProduction, self).create(vals)
-        if len(res.trac_links_ids.ids) > 0:
-            res.with_delay().fill_europlacer(production_links_ids=res.production_links_ids)
+        if len(res.production_links_ids.ids) > 0:
+            res.with_delay().fill_europlacer(production_links_ids=res.production_links_ids.mapped('mrp_production_id'))
         return res
 
     @api.multi
@@ -132,12 +132,37 @@ WHERE mrp_trac_id = %s"""
                 if production_tmp:
                     production_links_ids += production_tmp
             if len(production_links_ids.ids) > 1:
-                vals['production_links_ids'] = [(6, False, production_links_ids.ids)]
+                vals['production_links_ids'] = [(5, False, False)] + [(0, False, {'mrp_production_id': x.id}) for x in production_links_ids]
         res = super(MecMrpProduction, self).write(vals)
         for record in self:
-            if len(record.trac_links_ids.ids) > 0:
-                record.with_delay().fill_europlacer(production_links_ids=res.production_links_ids)
+            if len(record.production_links_ids.ids) > 0:
+                record.with_delay().fill_europlacer(production_links_ids=record.production_links_ids.mapped('mrp_production_id'))
         return res
+
+
+class MrpProductTrac(models.Model):
+    _name = "mrp.production.trac"
+    _description = "Link to europlacer trac files for split"
+
+    mrp_production_id = fields.Many2one('mrp.production', 'Production')
+    track_id = fields.Many2one('europlacer.trac', 'Europlacer Trac')
+    display_name = fields.Char(compute='_compute_display_name')
+
+    @api.multi
+    @api.depends('mrp_production_id', 'track_id')
+    def name_get(self):
+        result = []
+        for production in self:
+            name = production.mrp_production_id.name
+            result.append((production.id, name))
+        return result
+
+    @api.multi
+    @api.depends('mrp_production_id', 'track_id')
+    def _compute_display_name(self):
+        for production in self:
+            name = production.mrp_production_id.name
+            production.display_name = name
 
 
 class MrpEuroplacerTrac(models.Model):
