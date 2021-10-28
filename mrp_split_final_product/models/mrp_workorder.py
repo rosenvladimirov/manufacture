@@ -68,6 +68,7 @@ class MrpWorkorder(models.Model):
                     res = record.with_context(dict(self._context, no_check_many_from_one=True)).record_production()
                 record.split_production_ids = False
                 record.hold_move_line_ids.write({'hold_workorder_id': False})
+                # record.active_move_line_ids = False
                 record._generate_lot_ids()
             else:
                 res = super(MrpWorkorder, self).record_production()

@@ -9,7 +9,7 @@
     "category": "Tools",
     "depends": [
         "mrp",
-        "stock_autoprint",
+        "stock_packing_center",
         "hr",
     ],
     "data": [
