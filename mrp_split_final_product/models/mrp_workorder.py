@@ -53,8 +53,9 @@ class MrpWorkorder(models.Model):
                         'hold_workorder_id': workorder_id.id,
                         'workorder_id': False,
                     })
-
-                for line_product in record.split_production_ids:
+                split_production_ids = record.split_production_ids
+                record.split_production_ids = False
+                for line_product in split_production_ids:
                     record.product_id = line_product.product_id
                     record.final_lot_id = line_product.lot_id
                     for wo_stock_line in record.hold_move_line_ids:
@@ -64,11 +65,9 @@ class MrpWorkorder(models.Model):
                             'hold_workorder_id': False
                         })
                         break
-                    # _logger.info("SPLIT %s" % record.final_lot_id)
                     res = record.with_context(dict(self._context, no_check_many_from_one=True)).record_production()
-                record.split_production_ids = False
+                    # _logger.info("PRODUCED %s/%s:%s(%s)" % (self.qty_produced, self.production_id.product_qty, self.state, self.time_ids))
                 record.hold_move_line_ids.write({'hold_workorder_id': False})
-                # record.active_move_line_ids = False
                 record._generate_lot_ids()
             else:
                 res = super(MrpWorkorder, self).record_production()
