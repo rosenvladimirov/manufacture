@@ -23,6 +23,6 @@ class EuroplacerTrac(models.Model):
         for trac in tracs:
             if trac and trac.production_id:
                 production.update([trac.production_id.id])
-        for production_id in self.env['mrp.production'].browse(list(production)):
+        for production_id in self.env['mrp.production'].browse(list(production)).filtered(lambda r: r.use_th):
             _logger.info("FILL %s" % production_id)
             production_id.fill_europlacer(production_id=production_id)

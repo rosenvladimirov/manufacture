@@ -28,6 +28,7 @@ class MecMrpProduction(models.Model):
              " * Grey no information has been downloaded.\n"
              " * Red indicates something is preventing the progress of this task\n"
              " * Green indicates the task is ready to be pulled to the next stage")
+    use_th = fields.Boolean('Collect boards')
 
     @api.multi
     def _compute_track_ready(self):
