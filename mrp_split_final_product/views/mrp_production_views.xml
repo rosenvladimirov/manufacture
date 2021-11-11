@@ -6,8 +6,17 @@
             <field name="model">mrp.production</field>
             <field name="inherit_id" ref="mrp.mrp_production_form_view"/>
             <field name="arch" type="xml">
+                <xpath expr="//div[hasclass('oe_button_box')]" position="inside">
+                    <button name="toggle_use_th" type="object"
+                            class="oe_stat_button"
+                            icon="fa fa-repeat"
+                            attrs="{'invisible': [('europlacer_trac_id', '=', [])]}">
+                            <field name="use_th" widget="boolean_button"
+                                options='{"terminology": {"string_true": "Collect boards", "hover_true": "COLLECT BOARDS", "string_false": "Wait fo collection", "hover_false": "Wait for collection"}}'/>
+                    </button>
+                </xpath>
                 <xpath expr="//field[@name='product_id']" position="after">
-                    <field name="use_th"/>
+<!--                    <field name="use_th"/>-->
                     <field name="trac_links" attrs="{'invisible': [('track_ready', '=', 'done')]}"/>
                     <field name="production_links_ids" widget="many2many_tags"/>
                     <field name="track_ready" widget="state_selection"/>
