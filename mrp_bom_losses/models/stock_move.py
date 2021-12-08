@@ -33,8 +33,16 @@ class StockMove(models.Model):
         return res
 
     @api.multi
-    def _account_entry_move_consumption(self):
+    def _account_entry_move(self):
+        self.ensure_one()
+        res = super(StockMove, self)._account_entry_move()
+        if res is not None and not res:
+            # `super()` tends to `return False` as an indicator that no
+            # valuation should happen in this case
+            return res
         for move in self:
+            if not move.workorder_id:
+                continue
             if move.restrict_partner_id:
                 continue
             if not move.workorder_id:

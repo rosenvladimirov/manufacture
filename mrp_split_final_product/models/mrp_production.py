@@ -158,7 +158,8 @@ class MrpProductTrac(models.Model):
     _name = "mrp.production.trac"
     _description = "Link to europlacer trac files for split"
 
-    mrp_production_id = fields.Many2one('mrp.production', 'Production')
+    name = fields.Char('Ref')
+    mrp_production_id = fields.Many2one('mrp.production', 'Production', required=True)
     track_id = fields.Many2one('europlacer.trac', 'Europlacer Trac')
     display_name = fields.Char(compute='_compute_display_name')
 
@@ -167,7 +168,9 @@ class MrpProductTrac(models.Model):
     def name_get(self):
         result = []
         for production in self:
-            name = production.mrp_production_id.name
+            name = 'Unknown'
+            if production.mrp_production_id:
+                name = production.mrp_production_id.name
             result.append((production.id, name))
         return result
 
@@ -175,8 +178,16 @@ class MrpProductTrac(models.Model):
     @api.depends('mrp_production_id', 'track_id')
     def _compute_display_name(self):
         for production in self:
-            name = production.mrp_production_id.name
-            production.display_name = name
+            if production.mrp_production_id:
+                production.display_name = production.mrp_production_id.name
+            else:
+                production.display_name = 'Unknown'
+
+    @api.model
+    def create(self, vals):
+        if 'name' not in vals:
+            vals['name'] = self.env['mrp.production'].browse(vals['mrp_production_id']).name
+        return super(MrpProductTrac, self).create(vals)
 
 
 class MrpEuroplacerTrac(models.Model):

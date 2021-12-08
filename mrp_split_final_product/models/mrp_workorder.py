@@ -7,11 +7,15 @@ from itertools import groupby
 from dateutil.relativedelta import relativedelta
 
 from odoo import api, fields, models, _
+from odoo.addons.queue_job.job import job
+
 from odoo.exceptions import UserError
 from odoo.tools import float_compare, float_round
 from odoo.addons import decimal_precision as dp
 
 import logging
+
+
 _logger = logging.getLogger(__name__)
 
 
@@ -21,6 +25,7 @@ class MrpWorkorder(models.Model):
     use_many_from_one = fields.Boolean('Many from one', help='Please checked it if work with many from one productions')
     hold_move_line_ids = fields.One2many('stock.move.line', 'hold_workorder_id', domain=[('done_wo', '=', False)])
     split_production_ids = fields.One2many('mrp.production.split', 'workorder_id', 'Many from one production')
+    production_links = fields.Integer('Production links', compute='_compute_production_links')
 
     @api.multi
     def toggle_use_many_from_one(self):
@@ -30,11 +35,56 @@ class MrpWorkorder(models.Model):
                 record.work_component = True
 
     @api.multi
+    def _compute_production_links(self):
+        for record in self:
+            record.production_links = len(record.production_id.production_links_ids.ids)
+
+    @api.multi
+    @job
+    def _fill_split_data(self):
+        for record in self:
+            if record.production_id.production_links_ids and record.use_many_from_one:
+                tracks = self.env['mrp.europlacer.trac']
+                for production in record.production_id.production_links_ids:
+                    tracks |= production.mrp_production_id.trac_ids
+
+                tracks_lines = self.env['mrp.europlacer.trac.line']
+                track_lines = tracks.mapped('lines')
+                qty_produced = 0
+                rounding = record.production_id.product_uom_id.rounding
+                while not record.is_produced:
+                    qty_produced += 1
+                    _logger.info("TRY PRODUCED SPLIT %s/%s(%s)" % (qty_produced, record.production_id.product_qty, track_lines))
+                    for line in record.active_move_line_ids:
+                        # for track in track_lines.filtered(lambda r: r.product_id == line.product_id):
+                        #     tracks_lines |= track
+                        for track in track_lines:
+                            try:
+                                record.on_barcode_scanned(track.dummy_batch)
+                                line.onchange_serial_number()
+                                break
+                            except ValueError:
+                                _logger.info("SKIP TRACK %s" % track)
+                    if record.final_lot_id:
+                        record.record_production()
+                    elif len(record.active_move_line_ids.ids) == 0:
+                        break
+                    elif float_compare(qty_produced, record.production_id.product_qty, precision_rounding=rounding) >= 0:
+                        break
+
+    @api.multi
+    def fill_split_data(self):
+        for record in self:
+            if record.production_id.production_links_ids and record.use_many_from_one:
+                record.with_delay()._fill_split_data()
+
+    @api.multi
     def record_production(self):
         for record in self:
             # rtrn = {}
             res = False
-            if not self._context.get('no_check_many_from_one', False) and record.use_many_from_one and record.split_production_ids:
+            if not self._context.get('no_check_many_from_one',
+                                     False) and record.use_many_from_one and record.split_production_ids:
                 # calculate consumption for serial to be 1 unit
                 qty = {}
                 for product, lines in groupby(record.active_move_line_ids.sorted(lambda r: r.product_id.id),
@@ -47,7 +97,8 @@ class MrpWorkorder(models.Model):
                         for line in save_lines:
                             if line.product_id.tracking == 'serial':
                                 line.qty_done += qty_to_add
-                for wo_stock_line in record.active_move_line_ids.filtered(lambda r: not r.done_wo and r.product_id != record.product_id):
+                for wo_stock_line in record.active_move_line_ids.filtered(
+                        lambda r: not r.done_wo and r.product_id != record.product_id):
                     workorder_id = wo_stock_line.workorder_id
                     wo_stock_line.write({
                         'hold_workorder_id': workorder_id.id,

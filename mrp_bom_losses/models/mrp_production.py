@@ -37,9 +37,10 @@ class MrpProduction(models.Model):
     sub_production = fields.Selection([
         ('normal', 'Only current MO'),
         ('sub', 'All Sub level'),
-    ], string="Sub production level", copy=True, required=True, help="Please select manufacture order level before save."
-                                        "* Only current MO. Use normal to create only current manufacture order.\n"
-                                        "* All Sub level. Create all Sub level manufacture order.\n")
+    ], string="Sub production level", copy=True, required=True, default='normal',
+        help="Please select manufacture order level before save."
+             "* Only current MO. Use normal to create only current manufacture order.\n"
+             "* All Sub level. Create all Sub level manufacture order.\n")
 
     @api.depends('acc_move_line_ids', 'state')
     def _compute_has_account_move(self):
@@ -113,7 +114,7 @@ class MrpProduction(models.Model):
                         coef = 0
                         if move.bom_line_id:
                             coef = 1+move.bom_line_id.loss/100
-                        qty = move.product_qty + move.product_qty * coef
+                        qty = move.product_qty * coef
                         if move.product_uom != move.product_id.uom_id:
                             qty = move.product_uom._compute_quantity(move.product_qty, move.product_id.uom_id) * coef
                         operations = production.routing_id.operation_ids.filtered(lambda r: r.user_product_id == move.product_id or r.material_product_id == move.product_id)
@@ -133,13 +134,14 @@ class MrpProduction(models.Model):
                         qty = move.quantity_done
                         price_unit = move.price_unit
 
-                        if move.quantity_done == 0.0 and production.operation_id and \
+                        if move.quantity_done == 0.0 and move.workorder_id.operation_id and \
                                 (move.workorder_id.operation_id.user_product_id == move.product_id or
                                  move.workorder_id.operation_id.material_product_id == move.product_id):
                             cycle_number = math.ceil(product_qty / move.workorder_id.operation_id.workcenter_id.capacity)
                             time_cycle = move.workorder_id.operation_id.get_time_cycle(quantity=product_qty, product=production.product_id)
                             duration_expected = (cycle_number * time_cycle * 100.0 / move.workorder_id.operation_id.workcenter_id.time_efficiency)
                             qty = move.bom_line_id.product_qty * duration_expected * 60
+                            # price_unit = price_unit != 0.0 and move.product_id.standard_price
 
                         if move.product_uom != move.product_id.uom_id:
                             price_unit_uom = move.product_id.standard_price * move.product_id.uom_id.factor / move.product_uom.factor
@@ -219,7 +221,7 @@ class MrpProduction(models.Model):
             for move in moves_to_do.filtered(lambda m: m.product_qty == 0.0 and m.quantity_done > 0):
                 move.product_uom_qty = move.quantity_done
             for move in moves_to_do:
-                move._account_entry_move_consumption()
+                move._account_entry_move()
 
         # this is only to populate raw materials
         return super(MrpProduction, self).post_inventory()

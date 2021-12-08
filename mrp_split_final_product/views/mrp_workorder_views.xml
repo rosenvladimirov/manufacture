@@ -9,6 +9,9 @@
                 <button name="toggle_use_many_from_one" type="object" class="oe_stat_button" icon="fa fa-object-ungroup" style="color: #008784 !important;">
                     <field name="use_many_from_one" widget="boolean_button" options="{&quot;terminology&quot;: {&quot;string_true&quot;: &quot;Many from one&quot;, &quot;hover_true&quot;: &quot;MANY FROM ONE&quot;, &quot;string_false&quot;: &quot;One from Many&quot;, &quot;hover_false&quot;: &quot;ONE FROM MANY&quot;}}"/>
                 </button>
+                <button name="fill_split_data" type="object" class="oe_stat_button" icon="fa fa-gavel" attrs="{'invisible': [('use_many_from_one', '=', False)]}">
+                    <field name="production_links"/>
+                </button>
             </xpath>
             <field name="final_lot_id" position="attributes">
                 <attribute name="attrs">{'invisible': [('use_many_from_one', '=', True)]}</attribute>

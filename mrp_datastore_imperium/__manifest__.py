@@ -12,12 +12,13 @@
     'depends': [
         'mrp',
         'barcodes',
+        'mrp_bom_losses'
     ],
     'data': [
+        'wizard/mrp_import_imperium.xml',
         'views/res_config_settings.xml',
         'views/mrp_workorder_views.xml',
         'views/mrp_bom_view.xml',
-        'wizard/mrp_import_imperium.xml',
     ],
     'demo': [
     ],
