@@ -47,9 +47,13 @@ class StockMoveLine(models.Model):
                     })
 
                 if self.workorder_id.production_id.finished_move_line_ids.filtered(lambda r: r.lot_id == lot_id):
+                    if self._context.get('silent_check'):
+                        continue
                     raise UserError(_('Using LOT/SN for panel used before in production order.'))
 
                 if len(wo.split_production_ids.filtered(lambda r: r.lot_id == lot_id).ids) > 0:
+                    if self._context.get('silent_check'):
+                        continue
                     raise UserError(_('Using LOT/SN for panel used in some work order.'))
 
                 wo.split_production_ids += wo.split_production_ids.new({
@@ -65,9 +69,18 @@ class StockMoveLine(models.Model):
                     # _logger.info("LOT %s" % self.lot_id.name)
                 else:
                     res_move_line = self._convert_to_write(self._cache)
+                    if 'product_uom_qty' in res_move_line:
+                        del res_move_line['product_uom_qty']
+                    if 'product_qty' in res_move_line:
+                        del res_move_line['product_qty']
+                    # del res_move_line['write_date']
+
                     res_move_line.update({
                         'qty_done': unit_factor,
+                        # 'product_qty': unit_factor,
                     })
+                    # self.move_id.product_qty += unit_factor
+                    _logger.info("ADD LINE %s" % res_move_line)
                     new_row = wo.active_move_line_ids.new(res_move_line)
                     wo.active_move_line_ids += new_row
                     line_to_update |= new_row

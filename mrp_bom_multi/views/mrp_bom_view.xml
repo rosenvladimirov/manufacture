@@ -6,21 +6,28 @@
         <field name="inherit_id" ref="mrp.mrp_bom_form_view"/>
         <field name="arch" type="xml">
             <xpath expr="//div[@name='button_box']" position="inside">
+                <field name="split_bom_line_ids" invisible="1"/>
+                <button name="merge_back_child_product"
+                        icon="fa-window-restore"
+                        class="oe_stat_button"
+                        string="From semi-product"
+                        type="object"
+                        attrs="{'invisible': [('child_bom_line_ids', '=', [])]}"/>
                 <button name="split_to_child_product"
                         icon="fa-columns"
                         class="oe_stat_button"
                         string="To semi-product"
                         type="object"
-                        attrs="{'invisible': [('child_bom_line_ids', '=', [])]}"/>
-                <button name="merge_back_child_product"
-                        icon="fa-columns"
-                        class="oe_stat_button"
-                        string="From semi-product"
-                        type="object"
                         attrs="{'invisible': [('split_bom_line_ids', '=', [])]}"/>
+                <button name="sort_by_operation"
+                        icon="fa-sort-numeric-asc"
+                        class="oe_stat_button"
+                        string="Sort by operation"
+                        type="object"
+                        attrs="{'invisible': [('routing_id', '=', False)]}"/>
             </xpath>
             <xpath expr="//notebook" position="inside">
-                <page string="Components" attrs="{'invisible': [('child_bom_line_ids', '!=', [])]}">
+                <page string="Components" attrs="{'invisible': [('child_bom_line_ids', '=', [])]}">
                     <field name="child_bom_line_ids" widget="one2many_list">
                         <tree string="Child product Components" editable="bottom">
                             <field name="sequence" widget="handle"/>
@@ -41,6 +48,10 @@
                 <field name="child_product_id" domain="[('product_tmpl_id', '=', child_product_tmpl_id)]"/>
                 <field name="child_bom_id" invisible="1"/>
             </xpath>
+            <field name="company_id" position="after">
+                <field name="product_brand_id"/>
+                <field name="partner_id"/>
+            </field>
         </field>
     </record>
     <record id="mrp_bom_line_multi_view_form" model="ir.ui.view">
@@ -48,6 +59,10 @@
         <field name="model">mrp.bom.line</field>
         <field name="inherit_id" ref="mrp.mrp_bom_line_view_form"/>
         <field name="arch" type="xml">
+            <xpath expr='//field[@name="product_id"]' position="before">
+                <field name="bom_id"/>
+                <field name="child_bom_line_id"/>
+            </xpath>
             <xpath expr='//field[@name="product_id"]' position="after">
                 <field name="child_product_tmpl_id"/>
                 <field name="child_product_id" domain="[('product_tmpl_id', '=', child_product_tmpl_id)]"/>
@@ -60,10 +75,22 @@
         <field name="model">mrp.bom.line</field>
         <field name="inherit_id" ref="mrp.mrp_bom_component_tree_view"/>
         <field name="arch" type="xml">
-            <field name="operation_id" position="after">
+            <field name="attribute_value_ids" position="after">
+                <field name="operation_id"/>
                 <field name="child_product_tmpl_id"/>
                 <field name="child_product_id" domain="[('product_tmpl_id', '=', child_product_tmpl_id)]"/>
                 <field name="child_bom_id" invisible="1"/>
+            </field>
+        </field>
+    </record>
+    <record id="mrp_bom_tree_view" model="ir.ui.view">
+        <field name="name">mrp.bom.tree</field>
+        <field name="model">mrp.bom</field>
+        <field name="inherit_id" ref="mrp.mrp_bom_tree_view"/>
+        <field name="arch" type="xml">
+            <field name="product_tmpl_id" position="before">
+                <field name="partner_id"/>
+                <field name="product_brand_id"/>
             </field>
         </field>
     </record>

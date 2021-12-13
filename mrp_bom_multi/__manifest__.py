@@ -4,16 +4,26 @@
 {
     'name': 'Mrp Bom Multi',
     'summary': """
-        Create eazy multi boms.""",
+        Create eazy multi boms, and use for grouping by sale orders.""",
     'version': '11.0.1.0.0',
     'license': 'AGPL-3',
     'author': 'Rosen Vladimirov, BioPrint Ltd.,Odoo Community Association (OCA)',
     'website': 'https://github.com/rosenvladimirov/manufacture',
+    'conflicts': [
+        'sale_mrp_link',
+        'mrp_production_grouped_by_product',
+    ],
     'depends': [
         'mrp',
+        'mrp_production_grouped_by_product',
+        'product_brand',
+        'sale',
     ],
     'data': [
+        'security/ir.model.access.csv',
+        'views/product_views.xml',
         'views/mrp_bom_view.xml',
+        'views/mrp_production_views.xml',
     ],
     'demo': [
     ],

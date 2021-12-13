@@ -3,13 +3,30 @@
 
 from odoo import api, fields, models, _
 
+import logging
+
+_logger = logging.getLogger(__name__)
+
 
 class MrpBom(models.Model):
     _inherit = 'mrp.bom'
 
-    child_bom_line_ids = fields.One2many('mrp.bom.line', 'child_bom_id', 'Semi-product BoM Lines', copy=True)
+    child_bom_line_ids = fields.One2many('mrp.bom.line', string='Semi-product BoM Lines',
+                                         compute="_compute_child_bom_line_ids")
     split_bom_line_ids = fields.One2many('mrp.bom.line', string='To split BoM Lines',
                                          compute="_compute_split_bom_line_ids")
+    product_brand_id = fields.Many2one('product.brand', string='Brand', related='product_tmpl_id.product_brand_id',
+                                       ondelete='restrict',
+                                       store=True,
+                                       help='Select a brand for this BOM')
+    partner_id = fields.Many2one('res.partner', string='Ownet by Partner', ondelete='restrict',
+                                 help='Choice it if The BOM will make like subcontractor for this partner')
+
+    @api.multi
+    def _compute_child_bom_line_ids(self):
+        for record in self:
+            record.child_bom_line_ids = self.env['mrp.bom.line'].search(
+                [('child_bom_line_id', 'in', record.bom_line_ids.ids)])
 
     @api.multi
     def _compute_split_bom_line_ids(self):
@@ -17,16 +34,39 @@ class MrpBom(models.Model):
             record.split_bom_line_ids = record.bom_line_ids.filtered(lambda r: r.child_product_tmpl_id)
 
     @api.multi
+    def sort_by_operation(self):
+        for record in self:
+            # _logger.info("SORT BEFORE %s" % record.bom_line_ids)
+            if len(record.bom_line_ids.ids) > 0:
+                lines = record.bom_line_ids.sorted(lambda r: r.operation_id and r.operation_id.sequence or 999999999)
+                for line in lines:
+                    if line.operation_id:
+                        line.sequence = line.operation_id.sequence
+                    else:
+                        line.sequence = 999999999
+                # _logger.info("SORT AFTER %s" % lines)
+
+    @api.multi
     def split_to_child_product(self):
         for record in self:
             unlink_bom_line = self.env['mrp.bom.line']
+            child_product_tmpl_bom = {}
+            child_product_tmpl_ids = record.mapped('bom_line_ids').mapped('child_product_tmpl_id')
+            for child_product_tmpl in child_product_tmpl_ids:
+                bom_lines = child_product_tmpl.mapped('bom_ids').mapped('bom_line_ids'). \
+                    filtered(lambda r: r.child_product_tmpl_id == child_product_tmpl)
+                if len(bom_lines.ids) > 0:
+                    child_product_tmpl_bom[child_product_tmpl] = bom_lines[0].bom_id
+                else:
+                    child_product_tmpl_bom[child_product_tmpl] = False
+
             for line in record.bom_line_ids:
                 if line.child_product_tmpl_id:
                     child_product_tmpl_id = line.child_product_tmpl_id
                     child_product_id = line.child_product_id
-                    bom = child_product_tmpl_id.bom_id
-                    if not bom or bom.product_id != child_product_id:
-                        bom = bom.create({
+                    if not child_product_tmpl_bom[child_product_tmpl_id] or child_product_tmpl_bom[
+                        child_product_tmpl_id].product_id != child_product_id:
+                        bom = self.env['mrp.bom'].create({
                             'code': 'From %s' % record.product_tmpl_id.name,
                             'type': 'normal',
                             'product_tmpl_id': child_product_tmpl_id.id,
@@ -34,16 +74,29 @@ class MrpBom(models.Model):
                             'product_qty': 1.0,
                             'product_uom_id': child_product_tmpl_id.uom_id.id,
                         })
-                    bom_line = line.copy()
+                        child_product_tmpl_bom[child_product_tmpl_id] = bom
                     unlink_bom_line |= line
-                    bom_line = bom_line._convert_to_write(bom_line._cache)
+                    # bom_line = line.copy()
+                    bom_line = line._convert_to_write(line._cache)
+                    if bom_line.get('id'):
+                        del bom_line['id']
                     bom_line.update({
-                        'bom_id': bom.id,
-                        'child_bom_id': record.id,
+                        'bom_id': child_product_tmpl_bom[child_product_tmpl_id].id,
+                        # 'child_bom_id': record.id,
+                        'child_bom_line_id': line.id,
+                        'child_product_tmpl_id': False,
+                        'child_product_id': False,
+                        'attribute_value_ids': line.attribute_value_ids and [
+                            (6, False, line.attribute_value_ids.ids)] or False
                     })
-                    self.env['mrp.bom.line'].create(bom_line)
+                    res = self.env['mrp.bom.line'].create(bom_line)
+                    _logger.info("BOM LINE %s:%s:%s" % (line, res, bom_line))
+
+            _logger.info("UNLINK %s" % unlink_bom_line)
             if unlink_bom_line:
-                unlink_bom_line.unlink()
+                for line in record.bom_line_ids:
+                    if line.id in unlink_bom_line.ids:
+                        line.unlink()
 
     @api.multi
     def merge_back_child_product(self):
@@ -51,9 +104,11 @@ class MrpBom(models.Model):
             unlink_bom_line = self.env['mrp.bom.line']
             for line in record.child_bom_line_ids:
                 bom = line.bom_id
-                bom_line = line.copy()
+                # bom_line = line.copy()
                 unlink_bom_line |= line
-                bom_line = bom_line._convert_to_write(bom_line._cache)
+                bom_line = line._convert_to_write(line._cache)
+                if bom_line.get('id'):
+                    del bom_line['id']
                 bom_line.update({
                     'bom_id': record.id,
                     'child_bom_id': False,
@@ -66,7 +121,7 @@ class MrpBom(models.Model):
 class MrpBomLine(models.Model):
     _inherit = 'mrp.bom.line'
 
-    child_bom_id = fields.Many2one('mrp.bom', 'Semi-product Parent BoM', index=True, ondelete='cascade', required=True)
+    child_bom_line_id = fields.Many2one('mrp.bom.line', 'Semi-product Parent BoM')
     child_product_tmpl_id = fields.Many2one(
         'product.template', 'Semi-Product',
         domain="[('type', 'in', ['product', 'consu'])]")

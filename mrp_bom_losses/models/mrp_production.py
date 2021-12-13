@@ -31,6 +31,7 @@ class MrpProduction(models.Model):
     overhead_amount = fields.Float(string='Overhead', help="For Value Overhead percent enter % ratio between 0-1.",
                                    compute='_calculate_amount',
                                    default='0.0')
+    analytic_account_id = fields.Many2one('account.analytic.account', string="Analytic Account")
     acc_move_line_ids = fields.One2many('account.move.line', 'production_id', string='Account move lines')
     has_account_move = fields.Boolean(compute="_compute_has_account_move")
     reserved_lot_ids = fields.One2many('stock.production.lot', compute="_compute_reserved_lot_ids")

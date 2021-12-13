@@ -48,29 +48,29 @@ class MrpWorkorder(models.Model):
                 for production in record.production_id.production_links_ids:
                     tracks |= production.mrp_production_id.trac_ids
 
-                tracks_lines = self.env['mrp.europlacer.trac.line']
-                track_lines = tracks.mapped('lines')
+                # tracks_lines = self.env['mrp.europlacer.trac.line']
+                # track_lines = tracks.mapped('lines')
                 qty_produced = 0
                 rounding = record.production_id.product_uom_id.rounding
                 while not record.is_produced:
+                    if len(record.active_move_line_ids.ids) == 0:
+                        break
+                    elif float_compare(qty_produced, record.production_id.product_qty,
+                                       precision_rounding=rounding) >= 0:
+                        break
                     qty_produced += 1
-                    _logger.info("TRY PRODUCED SPLIT %s/%s(%s)" % (qty_produced, record.production_id.product_qty, track_lines))
                     for line in record.active_move_line_ids:
-                        # for track in track_lines.filtered(lambda r: r.product_id == line.product_id):
-                        #     tracks_lines |= track
-                        for track in track_lines:
+                        for track in tracks:
                             try:
-                                record.on_barcode_scanned(track.dummy_batch)
-                                line.onchange_serial_number()
-                                break
+                                record.with_context(dict(self._context, silent_check=True)).on_barcode_scanned('S%s' % track.dummy_batch)
+                                # line.onchange_serial_number()
+                                if len(record.split_production_ids.ids) > 0:
+                                    record.record_production()
+                                    _logger.info("TRY PRODUCED SPLIT %s/%s(%s<=%s)" % (
+                                        qty_produced, record.production_id.product_qty, record.split_production_ids,
+                                        line.lot_id))
                             except ValueError:
                                 _logger.info("SKIP TRACK %s" % track)
-                    if record.final_lot_id:
-                        record.record_production()
-                    elif len(record.active_move_line_ids.ids) == 0:
-                        break
-                    elif float_compare(qty_produced, record.production_id.product_qty, precision_rounding=rounding) >= 0:
-                        break
 
     @api.multi
     def fill_split_data(self):
