@@ -23,9 +23,13 @@ class StockMove(models.Model):
         for line in res:
             if self.production_id:
                 line[2]['production_id'] = self.production_id.id
+                if self.production_id.analytic_account_id:
+                    line[2]['analytic_account_id'] = self.production_id.analytic_account_id.id
             elif self.raw_material_production_id:
                 line[2]['production_id'] = \
                     self.raw_material_production_id.id
+                if self.raw_material_production_id.analytic_account_id:
+                    line[2]['analytic_account_id'] = self.raw_material_production_id.analytic_account_id.id
             elif self.unbuild_id:
                 line[2]['unbuild_order_id'] = self.unbuild_id.id
             elif self.consume_unbuild_id:

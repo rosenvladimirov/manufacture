@@ -13,7 +13,7 @@ class ProcurementRule(models.Model):
     _inherit = 'procurement.rule'
 
     def _get_domain_for_merge(self, vals):
-        _logger.info("VALS %s" % vals)
+        # _logger.info("VALS %s" % vals)
         domain = [
             ('product_id', '=', vals.get('product_id')),
             ('picking_type_id', '=', vals.get('picking_type_id')),
@@ -24,7 +24,7 @@ class ProcurementRule(models.Model):
         ]
         if vals.get('sale_id', False):
             domain.append(('sale_id', '=', vals.get('sale_id', False)))
-        _logger.info("DOMAIN %s" % domain)
+        # _logger.info("DOMAIN %s" % domain)
         return domain
 
     @api.multi
@@ -59,9 +59,8 @@ class ProcurementRule(models.Model):
             ProductionSudo = Production.sudo().with_context(force_company=values['company_id'].id)
             bom = self._get_matching_bom(product_id, values)
             if not bom:
-                msg = _(
-                    'There is no Bill of Material found for the product %s. Please define a Bill of Material for this product.') % (
-                          product_id.display_name,)
+                msg = _('There is no Bill of Material found for the product %s. Please define a Bill of Material for '
+                        'this product.') % (product_id.display_name,)
                 raise UserError(msg)
 
             # update merged data
@@ -128,10 +127,13 @@ class ProcurementRule(models.Model):
     def _prepare_mo_vals(self, product_id, product_qty, product_uom, location_id, name, origin, values, bom):
         res = super(ProcurementRule, self)._prepare_mo_vals(product_id, product_qty, product_uom, location_id, name,
                                                             origin, values, bom)
+        sale = values['group_id'].sale_id
+        analytic_account_id = sale and sale.analytic_account_id or False
         res.update({
             'partner_id': values.get('partner_id') and values['partner_id'] or False,
-            'sale_id': values['group_id'].sale_id and values['group_id'].sale_id.id or False,
+            'sale_id': sale and sale.id or False,
             'sale_line_ids': values.get('sale_line_ids') and values['sale_line_ids'] or False,
+            'analytic_account_id': analytic_account_id and analytic_account_id.id or False
         })
         _logger.info("MANUFACTURE %s" % res)
         return res

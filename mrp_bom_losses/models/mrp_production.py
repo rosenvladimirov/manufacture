@@ -270,6 +270,16 @@ class MrpProduction(models.Model):
         return action
 
     @api.multi
+    def update_procurement_for_moves(self):
+        for production in self:
+            if production.sub_production == 'sub':
+                update_qty_wizard = self.env['change.production.qty'].create({
+                    'mo_id': production.id,
+                    'product_qty': production.product_qty,
+                })
+                update_qty_wizard.change_prod_qty()
+
+    @api.multi
     def _generate_moves(self):
         for production in self:
             production._generate_finished_moves()
@@ -281,4 +291,35 @@ class MrpProduction(models.Model):
             production.move_raw_ids.with_context(dict(self._context, selection_follow=self.sub_production))._action_confirm()
         return True
 
+    @api.multi
+    def _update_raw_move(self, bom_line, line_data):
+        quantity = line_data['qty']
+        self.ensure_one()
+        move = self.move_raw_ids.filtered(lambda x: x.bom_line_id.id == bom_line.id and x.state not in ('done', 'cancel'))
+        _logger.info("UPDATE %s:%s:%s:%s" % (self.sub_production, move, bom_line.child_bom_id, move[0].raw_material_production_id))
+        if move:
+            if quantity > 0:
+                production = move[0].raw_material_production_id
+                production_qty = production.product_qty - production.qty_produced
+                move[0].write({'product_uom_qty': quantity})
+                if move[0].procure_method == 'make_to_order' \
+                        and self.sub_production == 'sub' \
+                        and bom_line.child_bom_id \
+                        and not move[0].move_orig_ids:
+                    _logger.info("PROCURE %s" % move[0].move_orig_ids)
+                    move[0].with_context(dict(self._context, selection_follow=self.sub_production))._action_confirm()
+                move[0]._recompute_state()
+                move[0]._action_assign()
+                move[0].unit_factor = production_qty and (quantity - move[0].quantity_done) / production_qty or 1.0
+            elif quantity < 0:  # Do not remove 0 lines
+                if move[0].quantity_done > 0:
+                    raise UserError(_('Lines need to be deleted, but can not as you still have some quantities to consume in them. '))
+                move[0]._action_cancel()
+                move[0].unlink()
+            return move
+        else:
+            self._generate_raw_move(bom_line, line_data)
+
 mrpproduction._generate_moves = MrpProduction._generate_moves
+mrpproduction._update_raw_move = MrpProduction._update_raw_move
+
