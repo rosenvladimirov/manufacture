@@ -50,20 +50,24 @@ class MrpWorkorder(models.Model):
 
                 # tracks_lines = self.env['mrp.europlacer.trac.line']
                 # track_lines = tracks.mapped('lines')
-                qty_produced = 0
+                qty_produced = record.qty_produced
                 rounding = record.production_id.product_uom_id.rounding
+                count_tracks = len(tracks.ids)
                 while not record.is_produced:
+                    _logger.info("CURRENT LINE %s/%s" % (qty_produced, record.production_id.product_qty))
                     if len(record.active_move_line_ids.ids) == 0:
                         break
                     elif float_compare(qty_produced, record.production_id.product_qty,
                                        precision_rounding=rounding) >= 0:
                         break
-                    qty_produced += 1
                     for line in record.active_move_line_ids:
                         for track in tracks:
                             try:
                                 record.with_context(dict(self._context, silent_check=True)).on_barcode_scanned('S%s' % track.dummy_batch)
-                                # line.onchange_serial_number()
+                                _logger.info("TRACK %s/%s" % (track, count_tracks))
+                                line.onchange_serial_number()
+                                qty_produced += len(record.split_production_ids.ids)
+                                count_tracks -= 1
                                 if len(record.split_production_ids.ids) > 0:
                                     record.record_production()
                                     _logger.info("TRY PRODUCED SPLIT %s/%s(%s<=%s)" % (
@@ -71,6 +75,8 @@ class MrpWorkorder(models.Model):
                                         line.lot_id))
                             except ValueError:
                                 _logger.info("SKIP TRACK %s" % track)
+                    if count_tracks <= 0:
+                        break
 
     @api.multi
     def fill_split_data(self):
