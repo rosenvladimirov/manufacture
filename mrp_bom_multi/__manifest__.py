@@ -21,6 +21,7 @@
     ],
     'data': [
         'security/ir.model.access.csv',
+        'wizard/semi_product_add_component.xml',
         'views/product_views.xml',
         'views/mrp_bom_view.xml',
         'views/mrp_production_views.xml',

@@ -11,16 +11,19 @@ from odoo.exceptions import UserError
 from odoo.addons.mrp.models.mrp_production import MrpProduction as mrpproduction
 
 import logging
+
 _logger = logging.getLogger(__name__)
 
 
 class MrpProduction(models.Model):
     _inherit = 'mrp.production'
 
-    raw_move_line_ids = fields.One2many('stock.move.line', compute='_compute_raw_move_lines', inverse='_inverse_raw_move_lines', string="Raw Materials Detail operations")
+    raw_move_line_ids = fields.One2many('stock.move.line', compute='_compute_raw_move_lines',
+                                        inverse='_inverse_raw_move_lines', string="Raw Materials Detail operations")
     move_consumed_ids = fields.One2many('stock.move', compute='_compute_consumed_move', string="Consumed components")
-    location_virtual_id = fields.Many2one('stock.location', 'Finished Products Location', default=lambda self: self.product_id and self.product_id.property_stock_production.id, readonly=True,
-                                            help="Location where the system will produced the product.")
+    location_virtual_id = fields.Many2one('stock.location', 'Finished Products Location', default=lambda
+        self: self.product_id and self.product_id.property_stock_production.id, readonly=True,
+                                          help="Location where the system will produced the product.")
     amount = fields.Float(digits=dp.get_precision('Account'), string='Production Amount',
                           compute='_calculate_amount')
     calculate_price = fields.Float(digits=dp.get_precision('Account'), string='Calculate Price',
@@ -46,7 +49,8 @@ class MrpProduction(models.Model):
     @api.depends('acc_move_line_ids', 'state')
     def _compute_has_account_move(self):
         for move in self:
-            move.has_account_move = (move.state != 'done') or (move.state == 'done' and len(move.acc_move_line_ids.ids) == 0)
+            move.has_account_move = (move.state != 'done') or (
+                    move.state == 'done' and len(move.acc_move_line_ids.ids) == 0)
 
     @api.depends('move_raw_ids.move_line_ids')
     def _compute_raw_move_lines(self):
@@ -65,7 +69,8 @@ class MrpProduction(models.Model):
     @api.depends('workorder_ids')
     def _compute_consumed_move(self):
         for production in self:
-            production.move_consumed_ids = self.env['stock.move'].search([('workorder_id', 'in', production.workorder_ids.ids)])
+            production.move_consumed_ids = self.env['stock.move'].search(
+                [('workorder_id', 'in', production.workorder_ids.ids)])
 
     def _generate_raw_move(self, bom_line, line_data):
         self.location_virtual_id = self.product_id.property_stock_production
@@ -82,18 +87,20 @@ class MrpProduction(models.Model):
             production.service_amount = service_amount
 
     def _set_service_amount(self):
-        service_amount = self.service_amount
-        service_product = self.env['product.product']
-        for move in self.move_raw_ids:
-            if move.product_id.type != 'product':
-                service_product |= move.product_id
-                qty = move.quantity_done or move.product_qty
-        if len(service_product) == 1 and qty:
-            price = service_amount / qty
-            service_product.write({'standard_price': price})
+        for production in self:
+            service_amount = production.service_amount
+            service_product = self.env['product.product']
+            qty = False
+            for move in production.move_raw_ids:
+                if move.product_id.type != 'product':
+                    service_product |= move.product_id
+                    qty = move.quantity_done or move.product_qty
+            if len(service_product) == 1 and qty:
+                price = service_amount / qty
+                service_product.write({'standard_price': price})
 
     @api.multi
-    def _calculate_amount(self, consumed_moves= False):
+    def _calculate_amount(self, consumed_moves=False):
         for production in self:
             amount = 0.0
             product_qty = 0.0
@@ -114,11 +121,12 @@ class MrpProduction(models.Model):
                     if move.product_id.type in ('product', 'consu'):
                         coef = 0
                         if move.bom_line_id:
-                            coef = 1+move.bom_line_id.loss/100
+                            coef = 1 + move.bom_line_id.loss / 100
                         qty = move.product_qty * coef
                         if move.product_uom != move.product_id.uom_id:
                             qty = move.product_uom._compute_quantity(move.product_qty, move.product_id.uom_id) * coef
-                        operations = production.routing_id.operation_ids.filtered(lambda r: r.user_product_id == move.product_id or r.material_product_id == move.product_id)
+                        operations = production.routing_id.operation_ids.filtered(
+                            lambda r: r.user_product_id == move.product_id or r.material_product_id == move.product_id)
                         operation_products = [x.user_product_id for x in operations]
                         operation_products += [x.material_product_id for x in operations]
                         time_cycle_manual = [x.time_cycle_manual for x in operations if x.time_cycle == 'manual']
@@ -138,9 +146,12 @@ class MrpProduction(models.Model):
                         if move.quantity_done == 0.0 and move.workorder_id.operation_id and \
                                 (move.workorder_id.operation_id.user_product_id == move.product_id or
                                  move.workorder_id.operation_id.material_product_id == move.product_id):
-                            cycle_number = math.ceil(product_qty / move.workorder_id.operation_id.workcenter_id.capacity)
-                            time_cycle = move.workorder_id.operation_id.get_time_cycle(quantity=product_qty, product=production.product_id)
-                            duration_expected = (cycle_number * time_cycle * 100.0 / move.workorder_id.operation_id.workcenter_id.time_efficiency)
+                            cycle_number = math.ceil(
+                                product_qty / move.workorder_id.operation_id.workcenter_id.capacity)
+                            time_cycle = move.workorder_id.operation_id.get_time_cycle(quantity=product_qty,
+                                                                                       product=production.product_id)
+                            duration_expected = (
+                                    cycle_number * time_cycle * 100.0 / move.workorder_id.operation_id.workcenter_id.time_efficiency)
                             qty = move.bom_line_id.product_qty * duration_expected * 60
                             # price_unit = price_unit != 0.0 and move.product_id.standard_price
 
@@ -171,7 +182,7 @@ class MrpProduction(models.Model):
                     #         qty = move.quantity_done
                     #         price_unit = move.price_unit
                     #         amount += abs(price_unit) * qty
-                        #_logger.info("PRICE %s::%s::%s:%s:%s:%s" % (self._context.get('rebuld_try'), self.name, abs(price_unit) * qty, abs(move.price_unit), qty, move.quantity_done))
+                    # _logger.info("PRICE %s::%s::%s:%s:%s:%s" % (self._context.get('rebuld_try'), self.name, abs(price_unit) * qty, abs(move.price_unit), qty, move.quantity_done))
 
             amount += production.service_amount
             production.amount = amount
@@ -209,8 +220,7 @@ class MrpProduction(models.Model):
                                     acc_move_line.write({'production_id': production.id})
                                     if acc_move_line.product_id:
                                         service_amount += acc_move_line.debit + acc_move_line.credit
-            if service_amount:
-                production.write({'service_amount': service_amount})
+            production.write({'service_amount': abs(service_amount)})
 
     @api.multi
     def post_inventory(self):
@@ -218,7 +228,8 @@ class MrpProduction(models.Model):
         for record in self:
             record.check_service_invoiced()
             moves_to_do = record.move_raw_ids.filtered(
-                lambda r: r.state not in ('done', 'cancel') and r.product_id.type == 'consu' and r.quantity_done > 0 and r.price_unit != 0.0)
+                lambda r: r.state not in (
+                    'done', 'cancel') and r.product_id.type == 'consu' and r.quantity_done > 0 and r.price_unit != 0.0)
             for move in moves_to_do.filtered(lambda m: m.product_qty == 0.0 and m.quantity_done > 0):
                 move.product_uom_qty = move.quantity_done
             for move in moves_to_do:
@@ -251,13 +262,19 @@ class MrpProduction(models.Model):
     def rebuild_account_move(self):
         for production in self:
             production.unpost_inventory()
-            production._cal_price(production.move_raw_ids.filtered(lambda x: x.state == 'done'))
-            for move in production.move_raw_ids.filtered(lambda x: x.state == 'done'):
-                # _logger.info("MOVE %s" % move.name)
-                move.with_context(dict(self._context, rebuld_try=True, force_accounting_date=self.date_start)).rebuild_account_move()
+            production._cal_price(production.move_consumed_ids.filtered(lambda x: x.state == 'done'))
+            for move in production.move_consumed_ids.filtered(lambda x: x.state == 'done'):
+                _logger.info("MOVE COMPONENTS %s" % move)
+                move.with_context(dict(self._context,
+                                       rebuld_try=True,
+                                       force_accounting_date=self.date_finished,
+                                       force_valuation=True)).rebuild_account_move()
             for move in production.move_finished_ids.filtered(lambda x: x.state == 'done'):
-                # _logger.info("MOVE %s" % move.name)
-                move.with_context(dict(self._context, rebuld_try=True, force_accounting_date=self.date_start)).rebuild_account_move()
+                _logger.info("MOVE PRODUCTIONS %s" % move)
+                move.with_context(dict(self._context,
+                                       rebuld_try=True,
+                                       force_accounting_date=self.date_finished,
+                                       force_valuation=True)).rebuild_account_move()
 
     @api.multi
     def open_view_consumptions(self):
@@ -268,6 +285,14 @@ class MrpProduction(models.Model):
             'domain': [('id', 'in', self.production_line_ids.ids)]
         })
         return action
+
+    @api.multi
+    def unlink(self):
+        for record in self:
+            change_production_qty = self.env['change.production.qty'].search([('mo_id', '=', record.id)])
+            if change_production_qty:
+                change_production_qty.unlink()
+        return super(MrpProduction, self).unlink()
 
     @api.multi
     def update_procurement_for_moves(self):
@@ -283,21 +308,28 @@ class MrpProduction(models.Model):
     def _generate_moves(self):
         for production in self:
             production._generate_finished_moves()
-            factor = production.product_uom_id._compute_quantity(production.product_qty, production.bom_id.product_uom_id) / production.bom_id.product_qty
-            boms, lines = production.bom_id.explode(production.product_id, factor, picking_type=production.bom_id.picking_type_id)
+            factor = production.product_uom_id._compute_quantity(production.product_qty,
+                                                                 production.bom_id.product_uom_id) / production.bom_id.product_qty
+            boms, lines = production.bom_id.explode(production.product_id, factor,
+                                                    picking_type=production.bom_id.picking_type_id)
             production._generate_raw_moves(lines)
             # Check for all draft moves whether they are mto or not
             production._adjust_procure_method()
-            production.move_raw_ids.with_context(dict(self._context, selection_follow=self.sub_production))._action_confirm()
+            production.move_raw_ids.with_context(
+                dict(self._context, selection_follow=self.sub_production))._action_confirm()
         return True
 
     @api.multi
     def _update_raw_move(self, bom_line, line_data):
         quantity = line_data['qty']
         self.ensure_one()
-        move = self.move_raw_ids.filtered(lambda x: x.bom_line_id.id == bom_line.id and x.state not in ('done', 'cancel'))
-        _logger.info("UPDATE %s:%s:%s:%s" % (self.sub_production, move, bom_line.child_bom_id, move[0].raw_material_production_id))
+        move = self.move_raw_ids.filtered(
+            lambda x: x.bom_line_id.id == bom_line.id and x.state not in ('done', 'cancel'))
         if move:
+            # _logger.info("UPDATE %s:%s:%s:%s:%s:%s:%s" % (quantity, move[0].procure_method,
+            # self.sub_production, move, bom_line.child_bom_id, move[0].raw_material_production_id, move[0].move_orig_ids))
+            if move[0].procure_method == 'make_to_stock' and bom_line.child_bom_id:
+                move[0].procure_method = 'make_to_order'
             if quantity > 0:
                 production = move[0].raw_material_production_id
                 production_qty = production.product_qty - production.qty_produced
@@ -307,18 +339,21 @@ class MrpProduction(models.Model):
                         and bom_line.child_bom_id \
                         and not move[0].move_orig_ids:
                     _logger.info("PROCURE %s" % move[0].move_orig_ids)
-                    move[0].with_context(dict(self._context, selection_follow=self.sub_production))._action_confirm()
+                    move[0].with_context(dict(self._context,
+                                              selection_follow=self.sub_production))._action_confirm()
                 move[0]._recompute_state()
                 move[0]._action_assign()
                 move[0].unit_factor = production_qty and (quantity - move[0].quantity_done) / production_qty or 1.0
             elif quantity < 0:  # Do not remove 0 lines
                 if move[0].quantity_done > 0:
-                    raise UserError(_('Lines need to be deleted, but can not as you still have some quantities to consume in them. '))
+                    raise UserError(
+                        _('Lines need to be deleted, but can not as you still have some quantities to consume in them. '))
                 move[0]._action_cancel()
                 move[0].unlink()
             return move
         else:
             self._generate_raw_move(bom_line, line_data)
+
 
 mrpproduction._generate_moves = MrpProduction._generate_moves
 mrpproduction._update_raw_move = MrpProduction._update_raw_move

@@ -3,6 +3,9 @@
 
 from odoo import api, exceptions, fields, models, _
 
+import logging
+_logger = logging.getLogger(__name__)
+
 
 class StockMove(models.Model):
     _inherit = 'stock.move'
@@ -49,11 +52,19 @@ class StockMove(models.Model):
                 continue
             if move.restrict_partner_id:
                 continue
-            if not move.workorder_id:
-                continue
             amount = move.price_unit*move.quantity_done
             company_from = move._is_out() and move.mapped('move_line_ids.location_id.company_id') or False
             company_to = move._is_in() and move.mapped('move_line_ids.location_dest_id.company_id') or False
+            # if self.product_id.type == 'consu':
+            #     company_from = move.mapped('move_line_ids.location_id.company_id')
+            #     company_to = move.mapped('move_line_ids.location_dest_id.company_id')
+            #     journal_id, acc_src, acc_dest, acc_valuation = move._get_accounting_data_for_valuation()
+            #     move.with_context(force_company=company_to.id,
+            #                       force_valuation_amount=amount,
+            #                       forced_quantity=move.quantity_done)._create_account_move_line(acc_src, acc_valuation,
+            #                                                                                     journal_id)
+            #     continue
+            _logger.info("MOVE CREATE %s:%s:%s" % (move._is_in(), move._is_out(), move.product_id.type))
             if move._is_in():
                 journal_id, acc_src, acc_dest, acc_valuation = move._get_accounting_data_for_valuation()
                 move.with_context(force_company=company_to.id,
@@ -62,10 +73,17 @@ class StockMove(models.Model):
                                                                                                 journal_id)
             if move._is_out():
                 journal_id, acc_src, acc_dest, acc_valuation = move._get_accounting_data_for_valuation()
-                move.with_context(force_company=company_from.id,
-                                  force_valuation_amount=amount,
-                                  forced_quantity=move.quantity_done)._create_account_move_line(acc_valuation, acc_dest,
-                                                                                                journal_id)
+                if move.product_id.type == 'consu':
+                    move.with_context(force_company=company_from.id,
+                                      force_valuation_amount=amount,
+                                      forced_quantity=move.quantity_done)._create_account_move_line(acc_dest,
+                                                                                                    acc_valuation,
+                                                                                                    journal_id)
+                else:
+                    move.with_context(force_company=company_from.id,
+                                      force_valuation_amount=amount,
+                                      forced_quantity=move.quantity_done)._create_account_move_line(acc_valuation, acc_dest,
+                                                                                                    journal_id)
             if move.company_id.anglo_saxon_accounting:
                 journal_id, acc_src, acc_dest, acc_valuation = move._get_accounting_data_for_valuation()
                 if move._is_dropshipped():
@@ -78,6 +96,7 @@ class StockMove(models.Model):
                                       force_valuation_amount=amount,
                                       forced_quantity=move.quantity_done)._create_account_move_line(acc_dest, acc_src,
                                                                                                     journal_id)
+        return res
 
     # def _prepare_procurement_values(self):
     #     values = super(StockMove, self)._prepare_procurement_values()

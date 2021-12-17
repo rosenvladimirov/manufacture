@@ -56,16 +56,16 @@ class MrpBom(models.Model):
                 bom_lines = child_product_tmpl.mapped('bom_ids').mapped('bom_line_ids'). \
                     filtered(lambda r: r.child_product_tmpl_id == child_product_tmpl)
                 if len(bom_lines.ids) > 0:
-                    child_product_tmpl_bom[child_product_tmpl] = bom_lines[0].bom_id
+                    child_product_tmpl_bom[child_product_tmpl] = (bom_lines[0].bom_id, False)
                 else:
-                    child_product_tmpl_bom[child_product_tmpl] = False
+                    child_product_tmpl_bom[child_product_tmpl] = (False, False)
 
-            for line in record.bom_line_ids:
+            for line in record.bom_line_ids.sorted(lambda r: r.sequence):
                 if line.child_product_tmpl_id:
                     child_product_tmpl_id = line.child_product_tmpl_id
                     child_product_id = line.child_product_id
-                    if not child_product_tmpl_bom[child_product_tmpl_id] or child_product_tmpl_bom[
-                        child_product_tmpl_id].product_id != child_product_id:
+                    if not child_product_tmpl_bom[child_product_tmpl_id][0] or child_product_tmpl_bom[
+                        child_product_tmpl_id][0].product_id != child_product_id:
                         bom = self.env['mrp.bom'].create({
                             'code': 'From %s' % record.product_tmpl_id.name,
                             'type': 'normal',
@@ -74,14 +74,18 @@ class MrpBom(models.Model):
                             'product_qty': 1.0,
                             'product_uom_id': child_product_tmpl_id.uom_id.id,
                         })
-                        child_product_tmpl_bom[child_product_tmpl_id] = bom
+                        child_product_tmpl_bom[child_product_tmpl_id] = (bom, line.operation_id)
+                    if child_product_tmpl_bom[child_product_tmpl_id] \
+                            and not child_product_tmpl_bom[child_product_tmpl_id][1]:
+                        child_product_tmpl_bom[child_product_tmpl_id] = \
+                            (child_product_tmpl_bom[child_product_tmpl_id][0], line.operation_id)
                     unlink_bom_line |= line
                     # bom_line = line.copy()
                     bom_line = line._convert_to_write(line._cache)
                     if bom_line.get('id'):
                         del bom_line['id']
                     bom_line.update({
-                        'bom_id': child_product_tmpl_bom[child_product_tmpl_id].id,
+                        'bom_id': child_product_tmpl_bom[child_product_tmpl_id][0].id,
                         # 'child_bom_id': record.id,
                         'child_bom_line_id': line.id,
                         'child_product_tmpl_id': False,
@@ -90,13 +94,30 @@ class MrpBom(models.Model):
                             (6, False, line.attribute_value_ids.ids)] or False
                     })
                     res = self.env['mrp.bom.line'].create(bom_line)
-                    _logger.info("BOM LINE %s:%s:%s" % (line, res, bom_line))
 
-            _logger.info("UNLINK %s" % unlink_bom_line)
+            # _logger.info("UNLINK %s" % unlink_bom_line)
             if unlink_bom_line:
                 for line in record.bom_line_ids:
                     if line.id in unlink_bom_line.ids:
                         line.unlink()
+            if child_product_tmpl_bom:
+                lines = self.env['mrp.bom.line']
+                for product_tmpl_id, values in child_product_tmpl_bom.items():
+                    for product_id in product_tmpl_id.product_variant_ids:
+                        line = record.bom_line_ids.new({
+                            'bom_id': record.id,
+                            'product_id': product_id.id,
+                            'product_qty': 1.0,
+                            'product_uom_id': product_id.uom_id.id,
+                            'routing_id': record.routing_id.id,
+                            'operation_id': values[1] and values[1].id,
+                        })
+                        line.transfer_variants()
+                        record.bom_line_ids += line
+                        lines |= line
+                record.write({})
+                # for line in lines:
+                #     line.transfer_variants()
 
     @api.multi
     def merge_back_child_product(self):
@@ -135,3 +156,13 @@ class MrpBomLine(models.Model):
         for record in self:
             if not record.child_product_tmpl_id and record.child_product_id:
                 record.child_product_tmpl_id = record.child_product_id.product_tmpl_id
+
+    @api.multi
+    def transfer_variants(self):
+        for record in self:
+            product_value_ids = record.product_id.attribute_value_ids
+            bom_value_ids = record.bom_id.product_tmpl_id.attribute_line_ids.mapped('attribute_id').mapped('value_ids')
+
+            # _logger.info("TRANSFER %s:%s" % (product_value_ids, bom_value_ids))
+            if any(x in bom_value_ids.ids for x in product_value_ids.ids):
+                record.attribute_value_ids = [(6, False, product_value_ids.ids)]

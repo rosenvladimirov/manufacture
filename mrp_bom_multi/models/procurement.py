@@ -53,7 +53,7 @@ class ProcurementRule(models.Model):
                 values.update({
                     'sale_line_ids': [(6, False, sale_line_ids.ids)],
                 })
-        _logger.info("_run_manufacture %s" % values)
+        # _logger.info("_run_manufacture %s" % values)
         if product_id.product_tmpl_id.allow_merge:
             Production = self.env['mrp.production']
             ProductionSudo = Production.sudo().with_context(force_company=values['company_id'].id)
@@ -135,5 +135,9 @@ class ProcurementRule(models.Model):
             'sale_line_ids': values.get('sale_line_ids') and values['sale_line_ids'] or False,
             'analytic_account_id': analytic_account_id and analytic_account_id.id or False
         })
-        _logger.info("MANUFACTURE %s" % res)
+        if self._context.get('selection_follow'):
+            res.update({
+                'sub_production': self._context['selection_follow'],
+            })
+        # _logger.info("MANUFACTURE %s" % res)
         return res

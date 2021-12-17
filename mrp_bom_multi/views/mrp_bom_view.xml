@@ -7,6 +7,14 @@
         <field name="arch" type="xml">
             <xpath expr="//div[@name='button_box']" position="inside">
                 <field name="split_bom_line_ids" invisible="1"/>
+                <field name="id" invisible="1"/>
+                <button name="%(action_mrp_semi_product_component)d"
+                        icon="fa-battery-full"
+                        class="oe_stat_button"
+                        string="Populate semi-product"
+                        type="action"
+                        context="{'default_bom_id': id}"
+                        attrs="{'invisible': [('child_bom_line_ids', '!=', [])]}"/>
                 <button name="merge_back_child_product"
                         icon="fa-window-restore"
                         class="oe_stat_button"
@@ -47,6 +55,14 @@
                 <field name="child_product_tmpl_id"/>
                 <field name="child_product_id" domain="[('product_tmpl_id', '=', child_product_tmpl_id)]"/>
                 <field name="child_bom_id" invisible="1"/>
+            </xpath>
+            <xpath expr='//tree' position="inside">
+                 <button name="transfer_variants"
+                         icon="fa-clone"
+                         type="object"/>
+            </xpath>
+            <xpath expr='//tree' position="attributes">
+                <field name="limit">300</field>
             </xpath>
             <field name="company_id" position="after">
                 <field name="product_brand_id"/>
