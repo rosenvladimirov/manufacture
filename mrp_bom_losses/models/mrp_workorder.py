@@ -18,10 +18,10 @@ class MrpWorkorder(models.Model):
         'stock.move', compute='_compute_move_finished_ids', string='Finished Products')
     finished_move_line_ids = fields.One2many(
         'stock.move.line', compute='_compute_lines', inverse='_inverse_lines', string="Finished Product"
-        )
+    )
     production_move_raw_ids = fields.One2many(
         'stock.move', string="Production move raw", compute="_compute_production_move_raw_ids"
-        )
+    )
 
     @api.depends('production_id.product_id.tracking')
     def _compute_show_lots(self):
@@ -38,7 +38,8 @@ class MrpWorkorder(models.Model):
     @api.depends('production_id.move_raw_ids')
     def _compute_production_move_raw_ids(self):
         for wo in self:
-            wo.production_move_raw_ids = wo.production_id.move_raw_ids.filtered(lambda r: r.operation_id == wo.operation_id)
+            wo.production_move_raw_ids = wo.production_id.move_raw_ids.filtered(
+                lambda r: r.operation_id == wo.operation_id)
 
     def _inverse_lines(self):
         """ Little hack to make sure that when you change something on these objects, it gets saved"""
@@ -54,3 +55,17 @@ class MrpWorkorder(models.Model):
         action = self.env.ref('mrp_bom_losses.act_open_wizard_view_stock_picking_add_product').read()[0]
         action['context'] = {'default_workorder_id': self.id}
         return action
+
+    def _generate_lot_ids(self):
+        super(MrpWorkorder, self)._generate_lot_ids()
+        for line in self.active_move_line_ids:
+            used_special_qty_ids = self.production_id.move_raw_ids. \
+                filtered(lambda r: r.product_id == line.product_id)
+            special_qty = sum([x.product_qty for x in self.production_id.reserved_lot_ids.
+                              filtered(lambda r: r.product_id == line.product_id and r == line.lot_id)])
+            used_special_qty = sum([x.qty_done for x in used_special_qty_ids.mapped('move_line_ids').
+                                   filtered(lambda r: r.lot_id == line.lot_id)])
+            line.write({
+                'special_qty': special_qty,
+                'used_special_qty': used_special_qty,
+            })

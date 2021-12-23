@@ -36,6 +36,22 @@
                 </xpath>
             </field>
         </record>
-
+        <record id="view_mrp_production_filter" model="ir.ui.view">
+            <field name="name">mrp.production.select</field>
+            <field name="model">mrp.production</field>
+            <field name="inherit_id" ref="mrp.view_mrp_production_filter"/>
+            <field name="arch" type="xml">
+                <field name="name" position="replace">
+                    <field name="name" string="Production"
+                           filter_domain="['|','|',('name','ilike',self),('origin','ilike',self),('sale_id','iLike',self)]"/>
+                </field>
+                <field name="name" position="after">
+                    <field name="sale_id" string="Sales" filter_domain="[('sale_id','ilike',self)]"/>
+                </field>
+                <xpath expr="//group" position="inside">
+                    <filter string="Sale" domain="[]" context="{'group_by':'sale_id'}"/>
+                </xpath>
+            </field>
+        </record>
     </data>
 </odoo>

@@ -12,8 +12,12 @@
     'depends': [
         'mrp',
         'stock',
+        'barcode_mrp_workorder',
+        'mrp_bom_multi',
     ],
     'data': [
+        'views/mrp_production_views.xml',
+        'views/stock_picking_views.xml',
         'wizard/stock_move_location.xml',
     ],
     'demo': [

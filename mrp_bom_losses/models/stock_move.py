@@ -52,6 +52,8 @@ class StockMove(models.Model):
                 continue
             if move.restrict_partner_id:
                 continue
+            if move.product_id.type != 'consu':
+                continue
             amount = move.price_unit*move.quantity_done
             company_from = move._is_out() and move.mapped('move_line_ids.location_id.company_id') or False
             company_to = move._is_in() and move.mapped('move_line_ids.location_dest_id.company_id') or False
@@ -107,3 +109,32 @@ class StockMove(models.Model):
     #                 'bom_id': move.product_id.product_tmpl_id.bom_ids[0],
     #             })
     #     return values
+
+
+class StockMoveLine(models.Model):
+    _inherit = 'stock.move.line'
+
+    special_qty = fields.Float(
+        string='Special Quantity',
+        help='Quantity from other move in MRP work order.',
+    )
+    used_special_qty = fields.Float(
+        string='Special Used Quantity',
+        help='Used quantity from other move in MRP work order.',
+    )
+
+    @api.onchange('lot_id')
+    def _onchange_lot_id(self):
+        for record in self:
+            if record.workorder_id:
+                production_id = record.workorder_id.production_id
+                used_special_qty_ids = production_id.move_raw_ids.\
+                    filtered(lambda r: r.product_id == record.product_id)
+                special_qty = sum([x.product_qty for x in production_id.reserved_lot_ids.
+                                  filtered(lambda r: r.product_id == record.product_id and r == record.lot_id)])
+                used_special_qty = sum([x.qty_done for x in used_special_qty_ids.mapped('move_line_ids').
+                                       filtered(lambda r: r.lot_id == record.lot_id)])
+                record.write({
+                    'special_qty': special_qty,
+                    'used_special_qty': used_special_qty,
+                })

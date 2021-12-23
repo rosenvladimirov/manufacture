@@ -18,6 +18,7 @@
         'mrp_production_grouped_by_product',
         'product_brand',
         'sale',
+        'mrp_bom_losses',
     ],
     'data': [
         'security/ir.model.access.csv',
@@ -25,6 +26,7 @@
         'views/product_views.xml',
         'views/mrp_bom_view.xml',
         'views/mrp_production_views.xml',
+        'wizard/generate_sub_levels.xml',
     ],
     'demo': [
     ],

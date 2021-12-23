@@ -119,6 +119,10 @@ class MrpStockMoveLocationWizardLine(models.TransientModel):
         comodel_name='stock.production.lot',
         compute="_compute_lot_ids",
     )
+    production_ids = fields.Many2many(
+        comodel_name='mrp.production',
+        string='Productions',
+    )
 
     @staticmethod
     def _compare(qty1, qty2, precision_rounding):
@@ -128,7 +132,7 @@ class MrpStockMoveLocationWizardLine(models.TransientModel):
     def _constraint_max_move_quantity(self):
         for record in self:
             if record.move_location_wizard_id.work_with_reservation:
-                rounding = record.product_uom_id.rounding
+                rounding = record.product_uom.rounding
                 move_qty_gt_max_qty = self._compare(record.move_quantity, record.max_quantity, rounding) == 1
                 move_qty_lt_0 = self._compare(record.move_quantity, 0.0, rounding) == -1
                 if (move_qty_gt_max_qty or move_qty_lt_0):
@@ -148,7 +152,7 @@ class MrpStockMoveLocationWizardLine(models.TransientModel):
     @api.onchange('product_id', 'lot_id', 'package_id')
     def onchange_product_id(self):
         if self.move_location_wizard_id.work_with_reservation:
-            self.product_uom_id = self.product_id.uom_id
+            self.product_uom = self.product_id.uom_id
             wiz = self.move_location_wizard_id
             search_args = [
                 ('location_id', '=', wiz.origin_location_id.id),
@@ -163,7 +167,7 @@ class MrpStockMoveLocationWizardLine(models.TransientModel):
             res = self.env['stock.quant'].read_group(search_args, ['quantity'], [])
             max_quantity = res[0]['quantity']
             self.max_quantity = max_quantity
-            self.origin_location_id = wiz.origin_location_id
+            self.location_id = wiz.origin_location_id
             self.destination_location_id = wiz.destination_location_id
             self.owner_id = wiz.owner_id
             # if not self.product_set_id:
@@ -205,7 +209,7 @@ class MrpStockMoveLocationWizardLine(models.TransientModel):
             'package_id': self.package_id.id,
             "product_uom_qty": qty_todo,
             "qty_done": qty_done,
-            "product_uom_id": self.product_uom_id.id,
+            "product_uom_id": self.product_uom.id,
             "picking_id": picking.id,
             "move_id": move.id,
         }
@@ -222,7 +226,7 @@ class MrpStockMoveLocationWizardLine(models.TransientModel):
             # for planned transfer we don't care about the amounts at all
             return self.move_quantity, 0
         search_args = [
-            ('location_id', '=', self.origin_location_id.id),
+            ('location_id', '=', self.location_id.id),
             ('product_id', '=', self.product_id.id),
         ]
         if self.lot_id:
@@ -235,7 +239,7 @@ class MrpStockMoveLocationWizardLine(models.TransientModel):
             # if it is immediate transfer and product doesn't exist in that
             # location -> make the transfer of 0.
             return 0, 0
-        rounding = self.product_uom_id.rounding
+        rounding = self.product_uom.rounding
         available_qty_lt_move_qty = self._compare(
             available_qty, self.move_quantity, rounding) == -1
         if available_qty_lt_move_qty:

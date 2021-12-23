@@ -62,7 +62,7 @@
                          type="object"/>
             </xpath>
             <xpath expr='//tree' position="attributes">
-                <field name="limit">300</field>
+                <field attribute="limit">300</field>
             </xpath>
             <field name="company_id" position="after">
                 <field name="product_brand_id"/>

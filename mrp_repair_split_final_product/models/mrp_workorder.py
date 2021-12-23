@@ -21,9 +21,9 @@ class MrpWorkorder(models.Model):
     def _post_record_production(self):
         if self.use_many_from_one and self.split_production_ids:
             for line in self.split_production_ids:
-                _logger.info("FINAL LOT %s == %s" % (self.final_lot_id, line.lot_id))
+                # _logger.info("FINAL LOT %s == %s" % (self.final_lot_id, line.lot_id))
                 if self.final_lot_id == line.lot_id and line.repair_order:
-                    _logger.info("SPLIT %s==%s" % (line.lot_id.name, self.final_lot_id.name))
+                    # _logger.info("SPLIT %s==%s" % (line.lot_id.name, self.final_lot_id.name))
                     self.move_line_ids.filtered(
                         lambda move_line: not move_line.done_move and move_line.product_id == self.product_id and move_line.lot_produced_id == self.final_lot_id).write({
                         'repair_order': line.repair_order,

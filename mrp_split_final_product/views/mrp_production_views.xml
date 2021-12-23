@@ -25,6 +25,7 @@
                             <field name="track_id"/>
                         </tree>
                     </field>
+                    <field name="count_th_ready"/>
                     <field name="track_ready" widget="state_selection"/>
                     <field name="trac_ids" invisible="1" force_save="1"/>
                 </xpath>

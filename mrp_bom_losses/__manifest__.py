@@ -11,6 +11,7 @@
         "mrp",
         "barcode_mrp_workorder",
         "mrp_production_service",
+        "queue_job",
         #"mrp_workcenter_costing",
     ],
     "data": [
@@ -23,6 +24,7 @@
         'views/mrp_workcenter_view.xml',
         'report/mrp_report_views_main.xml',
         'views/mrp_unbuild_views.xml',
+        'wizard/generate_sub_levels.xml',
         #'report/mrp_bom_structure_report_templates.xml',
         #'report/mrp_bom_cost_report_templates.xml',
     ],

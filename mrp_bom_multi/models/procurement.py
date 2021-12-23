@@ -24,7 +24,7 @@ class ProcurementRule(models.Model):
         ]
         if vals.get('sale_id', False):
             domain.append(('sale_id', '=', vals.get('sale_id', False)))
-        # _logger.info("DOMAIN %s" % domain)
+        _logger.info("DOMAIN %s" % domain)
         return domain
 
     @api.multi
@@ -53,7 +53,7 @@ class ProcurementRule(models.Model):
                 values.update({
                     'sale_line_ids': [(6, False, sale_line_ids.ids)],
                 })
-        # _logger.info("_run_manufacture %s" % values)
+        _logger.info("_run_manufacture %s(%s)" % (values, product_id.product_tmpl_id.allow_merge))
         if product_id.product_tmpl_id.allow_merge:
             Production = self.env['mrp.production']
             ProductionSudo = Production.sudo().with_context(force_company=values['company_id'].id)
@@ -85,8 +85,13 @@ class ProcurementRule(models.Model):
                 'company_id': company and company_id.id or False,
                 'sale_id': move.sale_line_id and move.sale_line_id.order_id.id or False,
             })
+            if move.raw_material_production_id and move.raw_material_production_id.sale_id:
+                domain_values.update({
+                    'sale_id': move.raw_material_production_id.sale_id.id,
+                })
             domain = self._get_domain_for_merge(domain_values)
             for_merge = self.env['mrp.production.merge'].search(domain)
+            _logger.info("FOR MERGE %s" % for_merge)
             if for_merge:
                 production = for_merge[0].production_id
                 production.sale_line_ids |= sale_line_ids
@@ -100,15 +105,15 @@ class ProcurementRule(models.Model):
                 # create the MO as SUPERUSER because the current user may not have the rights to do it (mto product launched by a sale for example)
                 production = ProductionSudo.create(
                     self._prepare_mo_vals(product_id, product_qty, product_uom, location_id, name, origin, values, bom))
-
-            for move in values['move_dest_ids']:
-                self.env['mrp.production.merge'].create(production._prepare_for_merge(dict(
-                    product_qty=product_qty,
-                    stock_move_id=move.id,
-                    sale_id=move.sale_line_id and move.sale_line_id.order_id.id or False,
-                    sale_line_id=move.sale_line_id,
-                    picking_id=move.picking_id,
-                )))
+                _logger.info("PRODUCTION ALLOW SUB %s" % production)
+                for move in values['move_dest_ids']:
+                    self.env['mrp.production.merge'].create(production._prepare_for_merge(dict(
+                        product_qty=product_qty,
+                        stock_move_id=move.id,
+                        sale_id=production.sale_id and production.sale_id.id or False,
+                        sale_line_id=move.sale_line_id,
+                        picking_id=move.picking_id,
+                    )))
             origin_production = values.get('move_dest_ids') and values['move_dest_ids'][0]. \
                 raw_material_production_id or False
             orderpoint = values.get('orderpoint_id')

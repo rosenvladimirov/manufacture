@@ -15,7 +15,6 @@ from odoo.addons import decimal_precision as dp
 
 import logging
 
-
 _logger = logging.getLogger(__name__)
 
 
@@ -50,33 +49,69 @@ class MrpWorkorder(models.Model):
 
                 # tracks_lines = self.env['mrp.europlacer.trac.line']
                 # track_lines = tracks.mapped('lines')
-                qty_produced = record.qty_produced
+                qty_produced = 1
                 rounding = record.production_id.product_uom_id.rounding
                 count_tracks = len(tracks.ids)
+
                 while not record.is_produced:
-                    _logger.info("CURRENT LINE %s/%s" % (qty_produced, record.production_id.product_qty))
+                    _logger.info("CURRENT LINE %s/%s" % (record.qty_produced, record.production_id.product_qty))
+                    ended_dummy_batch = [x for x in
+                                         record.production_id.raw_move_line_ids.mapped('lot_id').mapped('name')]
+
+                    if len(record.active_move_line_ids.ids) == 0:
+                        moves = self.move_raw_ids.filtered(lambda move: move.state not in ('done', 'cancel')
+                                                                        and move.product_id.tracking != 'none'
+                                                                        and move.product_id.id != record.production_id.product_id.id)
+                        for move in moves:
+                            if move.product_id.tracking == 'serial':
+                                record.active_move_line_ids += self.env['stock.move.line'].new({
+                                    'move_id': move.id,
+                                    'product_id': move.product_id.id,
+                                    'lot_id': False,
+                                    'product_uom_qty': 0.0,
+                                    'product_uom_id': move.product_uom.id,
+                                    'qty_done': move.unit_factor * record.qty_producing,
+                                    'workorder_id': record.id,
+                                    'done_wo': False,
+                                    'location_id': move.location_id.id,
+                                    'location_dest_id': move.location_dest_id.id,
+                                    'date': move.date,
+                                })
                     if len(record.active_move_line_ids.ids) == 0:
                         break
                     elif float_compare(qty_produced, record.production_id.product_qty,
                                        precision_rounding=rounding) >= 0:
                         break
+
                     for line in record.active_move_line_ids:
-                        for track in tracks:
+                        for track in tracks.filtered(lambda r: r.dummy_batch not in ended_dummy_batch):
                             try:
-                                record.with_context(dict(self._context, silent_check=True)).on_barcode_scanned('S%s' % track.dummy_batch)
-                                _logger.info("TRACK %s/%s" % (track, count_tracks))
-                                line.onchange_serial_number()
-                                qty_produced += len(record.split_production_ids.ids)
-                                count_tracks -= 1
-                                if len(record.split_production_ids.ids) > 0:
+                                line.lot_id = False
+                                record.with_context(
+                                    dict(self._context, silent_check=True, consume_additional=True)).on_barcode_scanned(
+                                    'S%s' % track.dummy_batch)
+                                # _logger.info("TRACK %s/%s(%s)" % (track.old_id, count_tracks, line.lot_id and line.lot_id.name))
+                                line.with_context(dict(self._context, silent_check=True)).onchange_serial_number()
+                                # qty_produced += len(record.split_production_ids.ids)
+                                last_produced = len(record.split_production_ids.ids)
+                                rest_to_produce = record.production_id.product_qty - record.qty_produced
+                                if 0 < last_produced < rest_to_produce:
                                     record.record_production()
-                                    _logger.info("TRY PRODUCED SPLIT %s/%s(%s<=%s)" % (
-                                        qty_produced, record.production_id.product_qty, record.split_production_ids,
-                                        line.lot_id))
+                                    break
+                                elif last_produced > 0 and rest_to_produce < last_produced:
+                                    return
                             except ValueError:
                                 _logger.info("SKIP TRACK %s" % track)
-                    if count_tracks <= 0:
-                        break
+                            count_tracks -= 1
+                            # _logger.info("CURRENT PRODUCED (%s)%s:%s" % (record.split_production_ids.ids,
+                            #                                              record.qty_produced,
+                            #                                              record.production_id.product_qty))
+
+                            # if float_compare(record.qty_produced, record.production_id.product_qty, precision_rounding=rounding) >= 0:
+                            #     break
+                    # if count_tracks <= 0:
+                    #     break
+                    qty_produced += 1
 
     @api.multi
     def fill_split_data(self):

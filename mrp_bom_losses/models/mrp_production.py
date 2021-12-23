@@ -3,12 +3,14 @@
 
 from collections import defaultdict
 import math
+from itertools import groupby
 from statistics import mean
 
 from odoo import api, fields, models, _
 from odoo.addons import decimal_precision as dp
 from odoo.exceptions import UserError
 from odoo.addons.mrp.models.mrp_production import MrpProduction as mrpproduction
+from odoo.addons.queue_job.job import job
 
 import logging
 
@@ -45,6 +47,7 @@ class MrpProduction(models.Model):
         help="Please select manufacture order level before save."
              "* Only current MO. Use normal to create only current manufacture order.\n"
              "* All Sub level. Create all Sub level manufacture order.\n")
+    sub_production_toggle = fields.Boolean('Toggle sub production', compute='_compute_sub_production')
 
     @api.depends('acc_move_line_ids', 'state')
     def _compute_has_account_move(self):
@@ -56,6 +59,28 @@ class MrpProduction(models.Model):
     def _compute_raw_move_lines(self):
         for production in self:
             production.raw_move_line_ids = production.move_raw_ids.mapped('move_line_ids')
+
+    @api.multi
+    def _compute_sub_production(self):
+        for record in self:
+            if record.sub_production == 'sub':
+                record.sub_production_toggle = True
+            else:
+                record.sub_production_toggle = False
+
+    @api.depends('sub_production')
+    @api.multi
+    def toggle_sub_production(self):
+        for record in self:
+            toggle = {'normal': 'sub', 'sub': 'normal'}
+            record.sub_production = toggle[record.sub_production]
+
+    @api.onchange('sub_production_toggle')
+    @api.depends('sub_production')
+    def _onchange_sub_production_toggle(self):
+        for record in self:
+            record.toggle_sub_production()
+            record._compute_sub_production()
 
     def _inverse_raw_move_lines(self):
         """ Little hack to make sure that when you change something on these objects, it gets saved"""
@@ -161,28 +186,6 @@ class MrpProduction(models.Model):
                                 move.write({'price_unit': price_unit_uom})
                             qty = move.product_uom._compute_quantity(qty, move.product_id.uom_id)
                         amount += abs(price_unit) * qty
-                    # elif move.product_id.type == 'consu':
-                    #     if production.routing_id:
-                    #         # this is not correct way
-                    #         # change to link with service product
-                    #         # standard_price = 0.0
-                    #         # for operation in production.routing_id.operation_ids.filtered(lambda r: r.user_product_id == move.product_id or r.material_product_id == move.product_id):
-                    #         #     time_cycle = operation.get_time_cycle(quantity=product_qty,
-                    #         #                                           product=production.product_id)
-                    #         #
-                    #         #     cycle_number = math.ceil(product_qty / operation.workcenter_id.capacity)
-                    #         #     duration_expected = (operation.workcenter_id.time_start +
-                    #         #                          operation.workcenter_id.time_stop +
-                    #         #                          cycle_number * time_cycle * 100.0 / operation.workcenter_id.time_efficiency)
-                    #         #     if operation.resource_type == 'material':
-                    #         #         standard_price += (duration_expected / 60) * operation.workcenter_id.costs_hour
-                    #         #     elif operation.resource_type == 'user':
-                    #         #         standard_price += (duration_expected / 60) * operation.user_product_id.standard_price
-                    #         # move.price_unit = standard_price
-                    #         qty = move.quantity_done
-                    #         price_unit = move.price_unit
-                    #         amount += abs(price_unit) * qty
-                    # _logger.info("PRICE %s::%s::%s:%s:%s:%s" % (self._context.get('rebuld_try'), self.name, abs(price_unit) * qty, abs(move.price_unit), qty, move.quantity_done))
 
             amount += production.service_amount
             production.amount = amount
@@ -262,18 +265,24 @@ class MrpProduction(models.Model):
     def rebuild_account_move(self):
         for production in self:
             production.unpost_inventory()
+            # move_to_delete = self.env['stock.move']
+            # for product_id, lines in groupby(production.move_raw_ids.sorted(lambda r: product_id.id), lambda r: product_id):
+            #     new_lines = list(lines)
+            #     for move_line in new_lines:
+            #         
+            #     move_to_delete |=
             production._cal_price(production.move_consumed_ids.filtered(lambda x: x.state == 'done'))
             for move in production.move_consumed_ids.filtered(lambda x: x.state == 'done'):
                 _logger.info("MOVE COMPONENTS %s" % move)
                 move.with_context(dict(self._context,
                                        rebuld_try=True,
-                                       force_accounting_date=self.date_finished,
+                                       force_accounting_date=production.date_finished,
                                        force_valuation=True)).rebuild_account_move()
             for move in production.move_finished_ids.filtered(lambda x: x.state == 'done'):
                 _logger.info("MOVE PRODUCTIONS %s" % move)
                 move.with_context(dict(self._context,
                                        rebuld_try=True,
-                                       force_accounting_date=self.date_finished,
+                                       force_accounting_date=production.date_finished,
                                        force_valuation=True)).rebuild_account_move()
 
     @api.multi
@@ -296,6 +305,17 @@ class MrpProduction(models.Model):
 
     @api.multi
     def update_procurement_for_moves(self):
+        for production in self:
+            if production.sub_production == 'sub':
+                update_qty_wizard = self.env['change.production.qty'].create({
+                    'mo_id': production.id,
+                    'product_qty': production.product_qty,
+                })
+                update_qty_wizard.change_prod_qty()
+
+    @api.multi
+    @job
+    def server_update_procurement_for_moves(self):
         for production in self:
             if production.sub_production == 'sub':
                 update_qty_wizard = self.env['change.production.qty'].create({

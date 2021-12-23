@@ -18,15 +18,16 @@
               <field name="picking_type_id"/>
           </group>
           <group name="main">
-              <field name="origin_location_disable" invisible="True"/>
+              <field name="origin_location_disable" invisible="1"/>
               <field name="origin_location_id" attrs="{'readonly': [('origin_location_disable', '=', True)]}"/>
               <field name="destination_location_disable" invisible="True"/>
               <field name="destination_location_id" attrs="{'readonly': [('destination_location_disable', '=', True)]}"/>
               <field name="destination_owner_disable" force_save="1" invisible="True"/>
               <field name="owner_id" force_save="1" attrs="{'readonly': [('destination_owner_disable', '=', True)]}"/>
+              <field name="merge_qty"/>
           </group>
-            <group name="Productions">
-                <field name="production_ids" widget="many2many_tags" nolabel="1"/>
+            <group name="Productions" invisible="1">
+                <field name="production_ids" widget="many2many_tags" nolabel="1" invisible="1"/>
             </group>
           <group name="button" invisible="context.get('origin_location_disable', False)">
             <button name="add_lines" string="Add all" type="object" class="btn-primary"/>
@@ -48,6 +49,7 @@
                   <field name="lot_ids" invisible="1"/>
                   <field name="custom" invisible="1" />
                   <field name="max_quantity" attrs="{'readonly': [('custom', '!=', True)]}" force_save="1"/>
+                  <field name="production_ids" invisible="1" force_save="1"/>
               </tree>
               <kanban class="o_kanban_mobile">
                     <templates>

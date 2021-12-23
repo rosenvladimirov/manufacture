@@ -29,6 +29,7 @@ class MecMrpProduction(models.Model):
              " * Red indicates something is preventing the progress of this task\n"
              " * Green indicates the task is ready to be pulled to the next stage")
     use_th = fields.Boolean('Collect boards')
+    count_th_ready = fields.Integer('Collect boards up')
 
     @api.multi
     def _compute_track_ready(self):
@@ -131,10 +132,10 @@ WHERE mrp_trac_id = %s"""
                     production_links_ids += production_tmp
             if len(production_links_ids.ids) > 1:
                 vals['production_links_ids'] = [(0, False, {'mrp_production_id': x.id}) for x in production_links_ids]
-        res = super(MecMrpProduction, self).create(vals)
-        if len(res.production_links_ids.ids) > 0:
-            res.with_delay().fill_europlacer(production_links_ids=res.production_links_ids.mapped('mrp_production_id'))
-        return res
+        # res = super(MecMrpProduction, self).create(vals)
+        # if len(res.production_links_ids.ids) > 0:
+        #     res.with_delay().fill_europlacer(production_links_ids=res.production_links_ids.mapped('mrp_production_id'))
+        return super(MecMrpProduction, self).create(vals)
 
     @api.multi
     def write(self, vals):
@@ -147,11 +148,11 @@ WHERE mrp_trac_id = %s"""
                     production_links_ids += production_tmp
             if len(production_links_ids.ids) > 1:
                 vals['production_links_ids'] = [(5, False, False)] + [(0, False, {'mrp_production_id': x.id}) for x in production_links_ids]
-        res = super(MecMrpProduction, self).write(vals)
-        for record in self:
-            if len(record.production_links_ids.ids) > 0:
-                record.with_delay().fill_europlacer(production_links_ids=record.production_links_ids.mapped('mrp_production_id'))
-        return res
+        # res = super(MecMrpProduction, self).write(vals)
+        # for record in self:
+        #     if len(record.production_links_ids.ids) > 0:
+        #         record.with_delay().fill_europlacer(production_links_ids=record.production_links_ids.mapped('mrp_production_id'))
+        return super(MecMrpProduction, self).write(vals)
 
 
 class MrpProductTrac(models.Model):
