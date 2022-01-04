@@ -129,12 +129,12 @@ class MrpStockMoveLocationWizardLine(models.TransientModel):
         return float_compare(qty1, qty2, precision_rounding=precision_rounding)
 
     @api.constrains("max_quantity", "product_uom_qty")
-    def _constraint_max_move_quantity(self):
+    def _constraint_max_product_uom_qty(self):
         for record in self:
             if record.move_location_wizard_id.work_with_reservation:
                 rounding = record.product_uom.rounding
-                move_qty_gt_max_qty = self._compare(record.move_quantity, record.max_quantity, rounding) == 1
-                move_qty_lt_0 = self._compare(record.move_quantity, 0.0, rounding) == -1
+                move_qty_gt_max_qty = self._compare(record.product_uom_qty, record.max_quantity, rounding) == 1
+                move_qty_lt_0 = self._compare(record.product_uom_qty, 0.0, rounding) == -1
                 if (move_qty_gt_max_qty or move_qty_lt_0):
                     raise ValidationError(_("Move quantity can not exceed max quantity or be negative"))
 
@@ -224,7 +224,7 @@ class MrpStockMoveLocationWizardLine(models.TransientModel):
             return 0
         if self.env.context.get("planned"):
             # for planned transfer we don't care about the amounts at all
-            return self.move_quantity, 0
+            return self.product_uom_qty, 0
         search_args = [
             ('location_id', '=', self.location_id.id),
             ('product_id', '=', self.product_id.id),
@@ -241,7 +241,7 @@ class MrpStockMoveLocationWizardLine(models.TransientModel):
             return 0, 0
         rounding = self.product_uom.rounding
         available_qty_lt_move_qty = self._compare(
-            available_qty, self.move_quantity, rounding) == -1
+            available_qty, self.product_uom_qty, rounding) == -1
         if available_qty_lt_move_qty:
-            return available_qty, self.move_quantity
-        return 0, self.move_quantity
+            return available_qty, self.product_uom_qty
+        return 0, self.product_uom_qty

@@ -59,13 +59,14 @@ class MrpWorkorder(models.Model):
     def _generate_lot_ids(self):
         super(MrpWorkorder, self)._generate_lot_ids()
         for line in self.active_move_line_ids:
-            used_special_qty_ids = self.production_id.move_raw_ids. \
+            production_id = line.workorder_id.production_id
+            used_special_qty_ids = production_id.move_raw_ids. \
                 filtered(lambda r: r.product_id == line.product_id)
-            special_qty = sum([x.product_qty for x in self.production_id.reserved_lot_ids.
-                              filtered(lambda r: r.product_id == line.product_id and r == line.lot_id)])
-            used_special_qty = sum([x.qty_done for x in used_special_qty_ids.mapped('move_line_ids').
-                                   filtered(lambda r: r.lot_id == line.lot_id)])
-            line.write({
-                'special_qty': special_qty,
-                'used_special_qty': used_special_qty,
-            })
+            special_qty = used_special_qty = 0.0
+            for line in used_special_qty_ids.mapped('move_line_ids').filtered(lambda r: r.lot_id == line.lot_id):
+                special_qty += line.product_qty
+                used_special_qty += line.qty_done
+            if special_qty != 0.0:
+                line.special_qty = abs(special_qty)
+                line.used_special_qty = abs(used_special_qty)
+                line.progress = line.used_special_qty / line.special_qty * 100

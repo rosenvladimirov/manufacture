@@ -13,6 +13,7 @@ class MrpProduction(models.Model):
         column1='mrp_production_id',
         column2='stock_move_line_id',
         string='Stock moves',
+        copy=False,
     )
 
     picking_move_ids = fields.Many2many(
@@ -21,6 +22,7 @@ class MrpProduction(models.Model):
         column1='mrp_production_id',
         column2='stock_picking_id',
         string='Pickings',
+        copy=False,
     )
 
 

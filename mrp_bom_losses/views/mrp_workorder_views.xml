@@ -14,7 +14,7 @@
             </xpath>
             -->
             <xpath expr="//field[@name='active_move_line_ids']/tree/field[@name='qty_done']" position="before">
-                <field name="special_qty" widget="progressbar" options="{'current_value': 'used_special_qty', 'max_value': 'special_qty', 'editable': false}"/>
+                <field name="progress" widget="progressbar" options="{'current_value': 'used_special_qty', 'max_value': 'special_qty', 'editable': false}"/>
             </xpath>
             <xpath expr="//div[@name='button_box']" position="inside">
                 <button name="action_open_wizard_view_stock_picking_add_product"

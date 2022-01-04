@@ -128,23 +128,17 @@ class MrpProduction(models.Model):
     def _calculate_amount(self, consumed_moves=False):
         for production in self:
             amount = 0.0
-            product_qty = 0.0
-            planned_cost = True
+            planned_cost = False
+            product_qty = sum(move.quantity_done for move in production.move_finished_ids)
 
-            for move in production.move_raw_ids:
-                if move.quantity_done > 0:
-                    planned_cost = False  # nu au fost facute miscari de stoc
-
-            for move in production.move_finished_ids:
-                product_qty += move.quantity_done
-
-            if planned_cost:
+            if sum(move.quantity_done for move in production.move_raw_ids) == 0:
                 product_qty = production.product_qty
+                planned_cost = True
 
             if planned_cost:
                 for move in production.move_raw_ids:
                     if move.product_id.type in ('product', 'consu'):
-                        coef = 0
+                        coef = 1
                         if move.bom_line_id:
                             coef = 1 + move.bom_line_id.loss / 100
                         qty = move.product_qty * coef
@@ -163,46 +157,60 @@ class MrpProduction(models.Model):
             else:
                 if not consumed_moves:
                     consumed_moves = production.move_raw_ids.filtered(lambda x: x.state == 'done')
-                for move in consumed_moves:
+                for move in consumed_moves.sorted(lambda r: r.display_name):
                     if move.product_id.type in ('product', 'consu'):
-                        qty = move.quantity_done
+                        coef = 1
+                        if move.bom_line_id:
+                            coef = 1 + move.bom_line_id.loss / 100
+                        if self._context.get('force_accounting_date'):
+                            product = move.product_id.with_context(
+                                dict(self._context, to_date=self._context['force_accounting_date']))
+                            if product.qty_at_date != 0:
+                                move.price_unit = product.account_value / product.qty_at_date
                         price_unit = move.price_unit
 
-                        if move.quantity_done == 0.0 and move.workorder_id.operation_id and \
-                                (move.workorder_id.operation_id.user_product_id == move.product_id or
-                                 move.workorder_id.operation_id.material_product_id == move.product_id):
+                        if move.product_id.type == 'consu' \
+                                and move.quantity_done == 0.0 \
+                                and move.workorder_id.operation_id \
+                                and (move.workorder_id.operation_id.user_product_id == move.product_id or
+                                     move.workorder_id.operation_id.material_product_id == move.product_id):
                             cycle_number = math.ceil(
                                 product_qty / move.workorder_id.operation_id.workcenter_id.capacity)
                             time_cycle = move.workorder_id.operation_id.get_time_cycle(quantity=product_qty,
                                                                                        product=production.product_id)
                             duration_expected = (
                                     cycle_number * time_cycle * 100.0 / move.workorder_id.operation_id.workcenter_id.time_efficiency)
-                            qty = move.bom_line_id.product_qty * duration_expected * 60
+                            move.move_line_ids.write({
+                                'qty_done': move.bom_line_id.product_qty * duration_expected * 60,
+                            })
                             # price_unit = price_unit != 0.0 and move.product_id.standard_price
 
-                        if move.product_uom != move.product_id.uom_id:
-                            price_unit_uom = move.product_id.standard_price * move.product_id.uom_id.factor / move.product_uom.factor
-                            if move.price_unit != price_unit_uom:
-                                move.write({'price_unit': price_unit_uom})
-                            qty = move.product_uom._compute_quantity(qty, move.product_id.uom_id)
-                        amount += abs(price_unit) * qty
+                        for move_line in move.move_line_ids:
+                            qty = move_line.qty_done * coef
+                            # if move.product_uom != move.product_id.uom_id:
+                            #     price_unit_uom = price_unit * move.product_id.uom_id.factor / move.product_uom.factor
+                            #     if move.price_unit != price_unit_uom:
+                            #         move.price_unit = price_unit = price_unit_uom
+                            #     qty = move.product_uom._compute_quantity(qty, move.product_id.uom_id)
+
+                            amount += production.company_id.currency_id.round(abs(price_unit) * qty)
+                            # _logger.info("AMOUNT %s: \n(%s, %s)" % (move.product_id.display_name, qty, qty*abs(price_unit)))
 
             amount += production.service_amount
             production.amount = amount
-            if product_qty:
-                calculate_price = amount / product_qty
-                production.calculate_price = calculate_price
+            if product_qty > 0.0:
+                production.calculate_price = amount / product_qty
 
     def _cal_price(self, consumed_moves):
-        super(MrpProduction, self)._cal_price(consumed_moves)
-        # self.ensure_one()
         for production in self:
-            production._calculate_amount(consumed_moves)  # refac calculul
-            price_unit = production.calculate_price
-            production.move_finished_ids.write({'price_unit': price_unit})
-            # functia standard nu permite si de aceea am facut o modificare in deltatech_purchase_price
-            production.move_finished_ids.product_price_update_before_done()
-        return True
+            production._calculate_amount(consumed_moves)
+            # qty_total_productions = sum(x.quantity_done for x in production.move_finished_ids)
+            for product in production.move_finished_ids:
+                product.price_unit = production.calculate_price
+                product.value = production.amount
+                product.product_price_update_before_done()
+                # _logger.info("UNIT PRICE %s" % product.price_unit)
+        return super(MrpProduction, self)._cal_price(consumed_moves)
 
     @api.multi
     def check_service_invoiced(self):
@@ -265,25 +273,20 @@ class MrpProduction(models.Model):
     def rebuild_account_move(self):
         for production in self:
             production.unpost_inventory()
-            # move_to_delete = self.env['stock.move']
-            # for product_id, lines in groupby(production.move_raw_ids.sorted(lambda r: product_id.id), lambda r: product_id):
-            #     new_lines = list(lines)
-            #     for move_line in new_lines:
-            #         
-            #     move_to_delete |=
-            production._cal_price(production.move_consumed_ids.filtered(lambda x: x.state == 'done'))
-            for move in production.move_consumed_ids.filtered(lambda x: x.state == 'done'):
-                _logger.info("MOVE COMPONENTS %s" % move)
+            production.with_context(dict(self._context, force_accounting_date=production.date_finished)). \
+                _cal_price(production.move_raw_ids.filtered(lambda x: x.state == 'done'))
+            for move in production.move_raw_ids.filtered(lambda x: x.state == 'done'):
+                _logger.info("MOVE COMPONENTS %s(%s)" % (move.price_unit, move.value))
                 move.with_context(dict(self._context,
                                        rebuld_try=True,
                                        force_accounting_date=production.date_finished,
                                        force_valuation=True)).rebuild_account_move()
             for move in production.move_finished_ids.filtered(lambda x: x.state == 'done'):
-                _logger.info("MOVE PRODUCTIONS %s" % move)
+                _logger.info("MOVE PRODUCTIONS %s(%s)" % (move.price_unit, move.value))
                 move.with_context(dict(self._context,
                                        rebuld_try=True,
                                        force_accounting_date=production.date_finished,
-                                       force_valuation=True)).rebuild_account_move()
+                                       force_production=True)).rebuild_account_move()
 
     @api.multi
     def open_view_consumptions(self):

@@ -4,6 +4,7 @@
 from odoo import api, exceptions, fields, models, _
 
 import logging
+
 _logger = logging.getLogger(__name__)
 
 
@@ -54,18 +55,9 @@ class StockMove(models.Model):
                 continue
             if move.product_id.type != 'consu':
                 continue
-            amount = move.price_unit*move.quantity_done
+            amount = move.price_unit * move.quantity_done
             company_from = move._is_out() and move.mapped('move_line_ids.location_id.company_id') or False
             company_to = move._is_in() and move.mapped('move_line_ids.location_dest_id.company_id') or False
-            # if self.product_id.type == 'consu':
-            #     company_from = move.mapped('move_line_ids.location_id.company_id')
-            #     company_to = move.mapped('move_line_ids.location_dest_id.company_id')
-            #     journal_id, acc_src, acc_dest, acc_valuation = move._get_accounting_data_for_valuation()
-            #     move.with_context(force_company=company_to.id,
-            #                       force_valuation_amount=amount,
-            #                       forced_quantity=move.quantity_done)._create_account_move_line(acc_src, acc_valuation,
-            #                                                                                     journal_id)
-            #     continue
             _logger.info("MOVE CREATE %s:%s:%s" % (move._is_in(), move._is_out(), move.product_id.type))
             if move._is_in():
                 journal_id, acc_src, acc_dest, acc_valuation = move._get_accounting_data_for_valuation()
@@ -84,7 +76,8 @@ class StockMove(models.Model):
                 else:
                     move.with_context(force_company=company_from.id,
                                       force_valuation_amount=amount,
-                                      forced_quantity=move.quantity_done)._create_account_move_line(acc_valuation, acc_dest,
+                                      forced_quantity=move.quantity_done)._create_account_move_line(acc_valuation,
+                                                                                                    acc_dest,
                                                                                                     journal_id)
             if move.company_id.anglo_saxon_accounting:
                 journal_id, acc_src, acc_dest, acc_valuation = move._get_accounting_data_for_valuation()
@@ -100,16 +93,6 @@ class StockMove(models.Model):
                                                                                                     journal_id)
         return res
 
-    # def _prepare_procurement_values(self):
-    #     values = super(StockMove, self)._prepare_procurement_values()
-    #     for move in self:
-    #         if self._context.get('selection_follow', 'normal') == 'sub' and 'bom_id' not in values and len(move.product_id.product_tmpl_id.bom_ids.ids):
-    #             if move.product_id.product_tmpl_id.bom_ids[0]
-    #             values.update({
-    #                 'bom_id': move.product_id.product_tmpl_id.bom_ids[0],
-    #             })
-    #     return values
-
 
 class StockMoveLine(models.Model):
     _inherit = 'stock.move.line'
@@ -122,19 +105,24 @@ class StockMoveLine(models.Model):
         string='Special Used Quantity',
         help='Used quantity from other move in MRP work order.',
     )
+    progress = fields.Float(
+        string='How many used'
+    )
 
     @api.onchange('lot_id')
     def _onchange_lot_id(self):
         for record in self:
             if record.workorder_id:
                 production_id = record.workorder_id.production_id
-                used_special_qty_ids = production_id.move_raw_ids.\
+                used_special_qty_ids = production_id.move_raw_ids. \
                     filtered(lambda r: r.product_id == record.product_id)
-                special_qty = sum([x.product_qty for x in production_id.reserved_lot_ids.
-                                  filtered(lambda r: r.product_id == record.product_id and r == record.lot_id)])
-                used_special_qty = sum([x.qty_done for x in used_special_qty_ids.mapped('move_line_ids').
-                                       filtered(lambda r: r.lot_id == record.lot_id)])
-                record.write({
-                    'special_qty': special_qty,
-                    'used_special_qty': used_special_qty,
-                })
+                special_qty = used_special_qty = 0.0
+                for line in used_special_qty_ids.mapped('move_line_ids').filtered(lambda r: r.lot_id == record.lot_id):
+                    special_qty += line.product_qty
+                    used_special_qty += line.qty_done
+                _logger.info("SPECIAL QTY %s-%s:%s" % (used_special_qty_ids, special_qty, used_special_qty))
+                if special_qty != 0.0:
+                    record.special_qty = abs(special_qty)
+                    record.used_special_qty = abs(used_special_qty)
+                    record.progress = record.used_special_qty / record.special_qty * 100
+                _logger.info("UPDATED %s%s" % (record.special_qty, record.used_special_qty))

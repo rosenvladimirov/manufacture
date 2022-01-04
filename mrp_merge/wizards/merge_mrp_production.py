@@ -17,7 +17,7 @@ class MergeMrpProduction(models.TransientModel):
     def action_merge_mrp_production(self):
         mrp_productions = self.env['mrp.production'].browse(self._context.get('active_ids'))
         mrp_production_ids = []
-        product_old = False
+        product_old = mrp_production_id = move_finished = False
         for product, mrp_production in groupby(mrp_productions.sorted(lambda r: "%s-%s" % (r.product_id.id, r.bom_id.id)), lambda r: r.product_id):
             save_mrp_production = list(mrp_production)
             # _logger.info("NEW MOMP %s(%s)" % (product, save_mrp_production))
@@ -30,7 +30,7 @@ class MergeMrpProduction(models.TransientModel):
                     product_old = product
                     mrp_production_ids.append(mrp_production_id.id)
                     mrp_production_id.button_plan()
-                    mrp_production_id.move_raw_ids
+                    # mrp_production_id.move_raw_ids
                     move_finished = mrp_production_id.move_finished_ids.filtered(
                         lambda x: (x.product_id.id == mrp_production_id.product_id.id) and (
                                 x.state not in ('done', 'cancel')))
@@ -76,7 +76,7 @@ class MergeMrpProduction(models.TransientModel):
                     # })
                     # finish_product_unlink._action_cancel()
                 # Check work orders consumations
-                for wo in child_mrp_production.workorder_ids.sorted(lambda r: r.date_start):
+                for wo in child_mrp_production.workorder_ids.sorted(lambda r: r.date_start and r.date_start or ''):
                     # Get operation from work order
                     operation_id = wo.operation_id
                     workorder_id = False # New work order for replacing

@@ -306,7 +306,7 @@ class MrpStockMoveLocationWizard(models.TransientModel):
             for line in lines:
                 line.create_move_lines(picking, move)
                 move._update_reserved_quantity(
-                    line.move_quantity, line.max_quantity, line.origin_location_id,
+                    line.product_uom_qty, line.max_quantity, line.origin_location_id,
                     lot_id=line.lot_id, package_id=line.package_id,
                     owner_id=line.owner_id and line.owner_id or line.owner_id, strict=True
                 )
@@ -322,12 +322,10 @@ class MrpStockMoveLocationWizard(models.TransientModel):
         self.ensure_one()
         picking = self._create_picking()
         self._create_moves(picking)
-        if not self.env.context.get("planned"):
-            picking.button_validate()
-        else:
-            picking.action_confirm()
-            picking.action_assign()
-            # self._action_move_location(picking)
+        picking.action_confirm()
+        picking.with_context(dict(self._context, block_putaway_strategy=True)).action_assign()
+        if any([x for x in self.stock_move_location_line_ids if x.package_id]):
+            self._action_move_location(picking)
         self.picking_id = picking
         return self._get_picking_action(picking.id)
 
@@ -375,7 +373,7 @@ class MrpStockMoveLocationWizard(models.TransientModel):
                     product).id or self.destination_location_id.id
             product_data.append({
                 'product_id': product.id,
-                'move_quantity': group.get("sum"),
+                'product_uom_qty': group.get("sum"),
                 'max_quantity': group.get("sum"),
                 'origin_location_id': self.origin_location_id.id,
                 'destination_location_id': location_dest_id,
