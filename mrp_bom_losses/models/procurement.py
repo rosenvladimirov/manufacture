@@ -15,7 +15,7 @@ class ProcurementRule(models.Model):
 
     @api.multi
     def _run_manufacture(self, product_id, product_qty, product_uom, location_id, name, origin, values):
-        if  self._context.get('selection_follow') != 'normal':
+        if self._context.get('selection_follow') != 'normal':
             return super(ProcurementRule, self)._run_manufacture(product_id, product_qty, product_uom, location_id, name, origin, values)
         return True
 

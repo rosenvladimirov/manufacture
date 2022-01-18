@@ -31,6 +31,7 @@ class ProcurementRule(models.Model):
     def _run_manufacture(self, product_id, product_qty, product_uom, location_id, name, origin, values):
         company = self.env['res.company']
         partner = self.env['res.partner']
+        bom_line = self.env['mrp.bom.line']
         sale_line_ids = self.env['sale.order.line']
         company_id = False
 
@@ -39,6 +40,8 @@ class ProcurementRule(models.Model):
             for move in values['move_dest_ids']:
                 partner |= move.partner_id or move.picking_partner_id
                 company |= move.company_id
+                if move.bom_line_id:
+                    bom_line |= move.bom_line_id
                 if not product_qty_vals.get(move.partner_id):
                     product_qty_vals[move.partner_id] = 0
                 # for future develop to separate by partner qty
@@ -64,7 +67,10 @@ class ProcurementRule(models.Model):
                 raise UserError(msg)
 
             # update merged data
-            bom_id = product_id.bom_ids and product_id.bom_ids[0] or False
+            if bom_line[0] and product_id.bom_ids and bom_line[0].product_bom_id.id in product_id.bom_ids.ids:
+                bom_id = bom_line[0].product_bom_id
+            else:
+                bom_id = product_id.bom_ids and product_id.bom_ids[0] or False
             if bom_id and bom_id.routing_id.operation_ids:
                 routing_id = bom_id.routing_id.id
             else:

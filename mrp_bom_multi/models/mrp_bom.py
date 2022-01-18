@@ -150,6 +150,8 @@ class MrpBomLine(models.Model):
         'product.product', 'Semi-Product Variant',
         domain="['&', ('product_tmpl_id', '=', product_tmpl_id), ('type', 'in', ['product', 'consu'])]",
         help="If a product variant is defined the BOM is available only for this product.")
+    product_tmpl_id = fields.Many2one('product.template', 'Template', related='product_id.product_tmpl_id')
+    mrp_multi_bom_id = fields.Many2one('mrp.bom', string='Bill of Material')
 
     @api.onchange
     def onchange_product_id(self):

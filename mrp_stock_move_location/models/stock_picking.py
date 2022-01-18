@@ -20,3 +20,10 @@ class Picking(models.Model):
         for record in self:
             for line in record.move_lines:
                 line.production_ids = [(6, False, record.production_ids.ids)]
+
+    @api.multi
+    def mrp_action_assign(self):
+        for record in self:
+            for production in record.production_ids:
+                production.action_assign()
+        return True

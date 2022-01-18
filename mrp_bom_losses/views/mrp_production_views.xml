@@ -22,6 +22,7 @@
                         class="oe_stat_button"
                         string="Rebuild Acc. Entries"
                         type="object"
+                        context="{'force_only_production': True}"
                         attrs="{'invisible': [('has_account_move', '=', True)]}"/>
             </xpath>
             <field name="routing_id" position="after">
@@ -39,6 +40,9 @@
                 <field name="amount"/>
                 <field name="service_amount" attrs="{'readonly': [('state', 'in', ['done','cancel'])]}"/>
                 <field name="calculate_price"/>
+            </field>
+            <field name="bom_id" position="before">
+                <field name="progress" widget="progressbar"/>
             </field>
             <xpath expr="//notebook/page[1]" position="after">
                 <page string="Moves by workorders">

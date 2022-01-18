@@ -12,6 +12,7 @@
     'conflicts': [
         'sale_mrp_link',
         'mrp_production_grouped_by_product',
+        'web_timeline',
     ],
     'depends': [
         'mrp',
@@ -23,6 +24,7 @@
     'data': [
         'security/ir.model.access.csv',
         'wizard/semi_product_add_component.xml',
+        'wizard/change_production_src_location.xml',
         'views/product_views.xml',
         'views/mrp_bom_view.xml',
         'views/mrp_production_views.xml',

@@ -68,6 +68,11 @@
                 <field name="product_brand_id"/>
                 <field name="partner_id"/>
             </field>
+            <xpath expr="//tree/field[@name='product_id']" position="after">
+                <field name="product_tmpl_id" invisible="1"/>
+                <field name="mrp_multi_bom_id" options="{'no_quick_create':True,'no_create_edit':True,'no_open': True,}"
+                       domain="[('product_tmpl_id', '=', product_tmpl_id)]"/>
+            </xpath>
         </field>
     </record>
     <record id="mrp_bom_line_multi_view_form" model="ir.ui.view">
@@ -76,10 +81,13 @@
         <field name="inherit_id" ref="mrp.mrp_bom_line_view_form"/>
         <field name="arch" type="xml">
             <xpath expr='//field[@name="product_id"]' position="before">
-                <field name="bom_id"/>
+<!--                <field name="bom_id"/>-->
                 <field name="child_bom_line_id"/>
             </xpath>
             <xpath expr='//field[@name="product_id"]' position="after">
+                <field name="product_tmpl_id" invisible="1"/>
+                <field name="mrp_multi_bom_id" options="{'no_quick_create':True,'no_create_edit':True,'no_open': True,}"
+                       domain="[('product_tmpl_id', '=', product_tmpl_id)]"/>
                 <field name="child_product_tmpl_id"/>
                 <field name="child_product_id" domain="[('product_tmpl_id', '=', child_product_tmpl_id)]"/>
                 <field name="child_bom_id" invisible="1"/>
@@ -96,6 +104,10 @@
                 <field name="child_product_tmpl_id"/>
                 <field name="child_product_id" domain="[('product_tmpl_id', '=', child_product_tmpl_id)]"/>
                 <field name="child_bom_id" invisible="1"/>
+            </field>
+            <field name="product_id" position="after">
+                <field name="product_tmpl_id" invisible="1"/>
+                <field name="mrp_multi_bom_id" domain="[('product_tmpl_id', '=', product_tmpl_id)]"/>
             </field>
         </field>
     </record>

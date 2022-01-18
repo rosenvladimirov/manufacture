@@ -7,7 +7,7 @@
             <field name="inherit_id" ref="mrp.mrp_production_form_view"/>
             <field name="arch" type="xml">
                 <field name="company_id" position="before">
-                    <field name="picking_move_ids" widget="many2many_tags" attrs="{'invisible': [('picking_move_ids', '=', [])]}" readonly="1"/>
+                    <field name="picking_move_ids" widget="many2many_tags" options="{'open_view': True}" attrs="{'invisible': [('picking_move_ids', '=', [])]}" readonly="1"/>
                 </field>
                 <xpath expr="//notebook" position="inside">
                     <page string="Transfered special" attrs="{'invisible': [('stock_move_lines_ids', '=', [])]}">

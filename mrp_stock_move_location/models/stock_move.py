@@ -6,6 +6,7 @@ from itertools import groupby
 import logging
 
 from odoo.exceptions import UserError, RedirectWarning
+from odoo.tools import float_is_zero
 
 _logger = logging.getLogger(__name__)
 
@@ -21,24 +22,59 @@ class StockMove(models.Model):
         string='Productions',
     )
 
+    def _prepare_move_line_vals(self, quantity=None, reserved_quant=None):
+        for record in self:
+            if record.raw_material_production_id:
+                production_id = record.raw_material_production_id
+                move_raw_ids = production_id.move_raw_ids.filtered(lambda r: r.product_id == record.product_id)
+                reserved_availability = {move: move.reserved_availability for move in move_raw_ids}
+                _logger.info("RESERVATION %s:%s" % (move_raw_ids, reserved_availability))
+                if record.id in move_raw_ids.ids and production_id.stock_move_lines_ids:
+                    for line in production_id.stock_move_lines_ids. \
+                            sorted(lambda r: "%s-%s" % (r.product_id.id, r.lot_id.id)). \
+                            filtered(lambda r: r.product_id == record.product_id):
+                        missing_reserved_uom_quantity = record.product_uom_qty - reserved_availability[record]
+                        missing_reserved_quantity = record.product_uom._compute_quantity(missing_reserved_uom_quantity,
+                                                                                         record.product_id.uom_id,
+                                                                                         rounding_method='HALF-UP')
+                        if float_is_zero(missing_reserved_quantity,
+                                         precision_rounding=record.product_id.uom_id.rounding):
+                            continue
+
+                        available_quantity = self.env['stock.quant']. \
+                            _get_available_quantity(record.product_id, record.location_id, line.lot_id)
+
+                        if available_quantity >= line.qty_done:
+                            available_quantity = line.qty_done
+
+                        if float_is_zero(available_quantity, precision_rounding=record.product_id.uom_id.rounding):
+                            continue
+                        if missing_reserved_quantity >= available_quantity:
+                            quantity = available_quantity
+                        elif missing_reserved_quantity < available_quantity:
+                            quantity = missing_reserved_quantity
+                        if reserved_quant is None:
+                            reserved_quant = lambda: None
+                        reserved_quant.location_id = record.location_id
+                        reserved_quant.lot_id = line.lot_id
+                        reserved_quant.package_id = line.package_id
+                        reserved_quant.owner_id = line.owner_id
+                        break
+        return super(StockMove, self)._prepare_move_line_vals(quantity=quantity, reserved_quant=reserved_quant)
+
     def _action_assign(self):
         for record in self:
             if record.raw_material_production_id:
                 production_id = record.raw_material_production_id
-                for line in production_id.stock_move_lines_ids.\
-                        sorted(lambda r: "%s-%s" % (r.product_id.id, r.lot_id.id)).\
+                move_raw_ids = production_id.move_raw_ids.filtered(lambda r: r.product_id == record.product_id)
+                if record.id in move_raw_ids.ids \
+                        and production_id.stock_move_lines_ids \
+                        and not production_id.stock_move_lines_ids.\
                         filtered(lambda r: r.product_id == record.product_id):
-                    move_line_ids = record.move_line_ids.\
-                        filtered(lambda r: r.production_id == line.product_id and r.lot_id == line.lot_id)
-                    if not move_line_ids:
-                        reserved_quant = lambda: None
-                        reserved_quant.location_id = line.location_dest_id
-                        reserved_quant.lot_id = line.lot_id
-                        reserved_quant.package_id = line.package_id
-                        reserved_quant.owner_id = line.owner_id
-                        vals = record._prepare_move_line_vals(quantity=line.qty_done, reserved_quant=reserved_quant)
-                        self.env['stock.move.line'].create(vals)
-        return super(StockMove, self)._action_assign()
+                    raise UserError(_('There is no quantity available for the product (% s) in the special transfer.\n'
+                                      'Reservations are not possible if a special transfer is available.\n'
+                                      'Remove the transfer link from the production order.') %
+                                    record.product_id.display_name)
 
 
 class StockMoveLine(models.Model):
@@ -54,7 +90,7 @@ class StockMoveLine(models.Model):
 
     @api.model
     def create(self, vals):
-        #_logger.info("VALS CREATE %s" % vals)
+        # _logger.info("VALS CREATE %s" % vals)
         if 'move_id' in vals:
             move = self.env['stock.move'].browse(vals['move_id'])
             if move.production_ids:

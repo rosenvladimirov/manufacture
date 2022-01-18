@@ -70,3 +70,17 @@ class MrpWorkorder(models.Model):
                 line.special_qty = abs(special_qty)
                 line.used_special_qty = abs(used_special_qty)
                 line.progress = line.used_special_qty / line.special_qty * 100
+
+    @api.multi
+    def record_production(self):
+        res = super(MrpWorkorder, self).record_production()
+        for workorder in self:
+            production_id = workorder.production_id
+            produce = 0.0
+            producing = 0.0
+            for x in production_id.move_finished_ids:
+                produce = x.product_uom_qty
+                producing = x.quantity_done
+            produce = produce == 0.0 and 1.0 or produce
+            production_id.progress = producing/produce*100
+        return res

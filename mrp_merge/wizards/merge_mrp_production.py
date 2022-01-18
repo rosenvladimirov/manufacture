@@ -131,7 +131,7 @@ class MergeMrpProduction(models.TransientModel):
                             'move_id': copy_move_raw_line.id,
                         })
                         try:
-                            move_raw_line.quantity_done = 0
+                            # - lubo - move_raw_line.quantity_done = 0
                             move_raw_line.state = 'new'
                             move_raw_line.do_unreserve()
                             move_raw_line._action_cancel()

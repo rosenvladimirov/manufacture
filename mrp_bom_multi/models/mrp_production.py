@@ -19,6 +19,16 @@ class MrpProduction(models.Model):
     sale_id = fields.Many2one('sale.order', 'Sale Order', ondelete='restrict', index=True)
     sale_line_ids = fields.Many2many('sale.order.line', string='Sale Line')
     merge_pickings_ids = fields.One2many('mrp.production.merge', 'production_id', 'Merged MO')
+    location_ids = fields.One2many('stock.location', string='Locations', compute="_compute_location_ids")
+
+    @api.multi
+    def _compute_location_ids(self):
+        for record in self:
+            record.location_ids = self.env['stock.location']
+            location_ids = self.env['stock.warehouse'].\
+                search([('company_id', '=', self.env.user.company_id.id)]).mapped('lot_stock_id')
+            for location_id in location_ids:
+                record.location_ids |= self.env['stock.location'].search([('id', 'child_of', location_id.id)])
 
     @api.onchange('bom_id')
     def _onchange_bom_id(self):
