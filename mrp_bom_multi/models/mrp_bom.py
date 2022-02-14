@@ -167,4 +167,5 @@ class MrpBomLine(models.Model):
 
             # _logger.info("TRANSFER %s:%s" % (product_value_ids, bom_value_ids))
             if any(x in bom_value_ids.ids for x in product_value_ids.ids):
-                record.attribute_value_ids = [(6, False, product_value_ids.ids)]
+                mixed = product_value_ids & bom_value_ids
+                record.attribute_value_ids = [(6, False, mixed.ids)]

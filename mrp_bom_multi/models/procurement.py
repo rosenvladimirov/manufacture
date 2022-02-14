@@ -34,12 +34,14 @@ class ProcurementRule(models.Model):
         bom_line = self.env['mrp.bom.line']
         sale_line_ids = self.env['sale.order.line']
         company_id = False
-
+        qty = 0.0
         if values.get('move_dest_ids') and not self._context.get('stop_split_by_partner', False):
             product_qty_vals = {}
             for move in values['move_dest_ids']:
                 partner |= move.partner_id or move.picking_partner_id
                 company |= move.company_id
+                qty += move.product_uom_qty
+                _logger.info("MOVE %s" % move.name)
                 if move.bom_line_id:
                     bom_line |= move.bom_line_id
                 if not product_qty_vals.get(move.partner_id):
@@ -56,8 +58,8 @@ class ProcurementRule(models.Model):
                 values.update({
                     'sale_line_ids': [(6, False, sale_line_ids.ids)],
                 })
-        _logger.info("_run_manufacture %s(%s)" % (values, product_id.product_tmpl_id.allow_merge))
-        if product_id.product_tmpl_id.allow_merge:
+        _logger.info("_run_manufacture %s:%s(%s)" % (qty, values, product_id.product_tmpl_id.allow_merge))
+        if qty != 0.0 and product_id.product_tmpl_id.allow_merge:
             Production = self.env['mrp.production']
             ProductionSudo = Production.sudo().with_context(force_company=values['company_id'].id)
             bom = self._get_matching_bom(product_id, values)
@@ -67,8 +69,11 @@ class ProcurementRule(models.Model):
                 raise UserError(msg)
 
             # update merged data
-            if bom_line[0] and product_id.bom_ids and bom_line[0].product_bom_id.id in product_id.bom_ids.ids:
-                bom_id = bom_line[0].product_bom_id
+            if bom_line \
+                    and bom_line[0] \
+                    and product_id.bom_ids \
+                    and bom_line[0].mrp_multi_bom_id.id in product_id.bom_ids.ids:
+                bom_id = bom_line[0].mrp_multi_bom_id
             else:
                 bom_id = product_id.bom_ids and product_id.bom_ids[0] or False
             if bom_id and bom_id.routing_id.operation_ids:
@@ -111,6 +116,8 @@ class ProcurementRule(models.Model):
                 # create the MO as SUPERUSER because the current user may not have the rights to do it (mto product launched by a sale for example)
                 production = ProductionSudo.create(
                     self._prepare_mo_vals(product_id, product_qty, product_uom, location_id, name, origin, values, bom))
+                if move.procure_method != 'make_to_stock':
+                    move.procure_method = 'make_to_stock'
                 _logger.info("PRODUCTION ALLOW SUB %s" % production)
                 for move in values['move_dest_ids']:
                     self.env['mrp.production.merge'].create(production._prepare_for_merge(dict(
@@ -138,7 +145,7 @@ class ProcurementRule(models.Model):
     def _prepare_mo_vals(self, product_id, product_qty, product_uom, location_id, name, origin, values, bom):
         res = super(ProcurementRule, self)._prepare_mo_vals(product_id, product_qty, product_uom, location_id, name,
                                                             origin, values, bom)
-        sale = values['group_id'].sale_id
+        sale = values.get('group_id') and values['group_id'].sale_id or False
         analytic_account_id = sale and sale.analytic_account_id or False
         res.update({
             'partner_id': values.get('partner_id') and values['partner_id'] or False,

@@ -91,22 +91,10 @@ class MrpStockMoveLocationWizard(models.TransientModel):
                 rec.destination_location_disable = True
                 rec.destination_owner_disable = True
 
-    # @api.onchange('production_ids')
-    # def _onchange_production_ids(self):
-    #     for record in self:
-    #         if len(record.production_ids.ids) > 0:
-    #             self.stock_move_location_line_ids = False
-    #             res = self.default_get([])
-    #             if res.get('stock_move_location_line_ids'):
-    #                 self.stock_move_location_line_ids = res['stock_move_location_line_ids']
-
-    # @api.model
-    # def group_id(self, line):
-    #     return "%s-%s-%s" % (line['location_id'], line['product_id'], line['product_uom'])
-
     @api.model
     def default_get(self, fields_list):
         res = super(MrpStockMoveLocationWizard, self).default_get(fields_list)
+        manufacture_route = self.env.ref('mrp.route_warehouse0_manufacture', raise_if_not_found=False)
         productions = False
         moves = []
         if self._context.get('active_ids'):
@@ -137,7 +125,7 @@ class MrpStockMoveLocationWizard(models.TransientModel):
                     'product_uom_qty': move_line.product_uom_qty,
                     'product_uom': move_line.product_uom.id,
                     'location_id': move_line.location_id.id,
-                    'location_dest_id': move_line.location_dest_id.id,
+                    'location_dest_id': res.get('destination_location_id') and res['destination_location_id'] or move_line.location_dest_id.id,
                     'company_id': production.company_id.id,
                     'operation_id': move_line.operation_id.id,
                     'price_unit': move_line.price_unit,
@@ -149,7 +137,8 @@ class MrpStockMoveLocationWizard(models.TransientModel):
                 move_new_ids |= new_move
             move_raw_ids = move_new_ids
         for move in move_raw_ids:
-            if move.procure_method != 'make_to_order':
+            if move.procure_method != 'make_to_order' \
+                    and manufacture_route.id not in move.product_id.mapped('route_ids').ids:
                 vals = self._copy_move_line(move, productions=productions)
                 moves.append((0, False, vals))
 
@@ -157,21 +146,27 @@ class MrpStockMoveLocationWizard(models.TransientModel):
             warehouse = self.env['stock.warehouse'].search([('company_id', '=', self.env.user.company_id.id)], limit=1)
             if warehouse:
                 res['origin_location_id'] = warehouse.lot_stock_id.id
-            res['destination_location_id'] = productions[0].location_dest_id.id
+            if not res.get('destination_location_id'):
+                res['destination_location_id'] = productions[0].location_dest_id.id
             res['stock_move_location_line_ids'] = moves
         # _logger.info("RES %s" % res)
         return res
 
     def _copy_move_line(self, move_line, productions=False):
         production = move_line.raw_material_production_id
+        source_location = move_line.location_id
+        dest_location = move_line.location_dest_id
+
         if production.routing_id:
             routing = production.routing_id
         else:
             routing = production.bom_id.routing_id
-        if routing and routing.location_id:
+
+        if not source_location and routing and routing.location_id:
             source_location = routing.location_id
-        else:
-            source_location = production.location_src_id
+        elif not dest_location:
+            dest_location = production.location_src_id
+
         return {
             'sequence': move_line.sequence,
             'name': production.name,
@@ -181,7 +176,7 @@ class MrpStockMoveLocationWizard(models.TransientModel):
             'product_uom_qty': move_line.product_uom_qty,
             'product_uom': move_line.product_uom.id,
             'location_id': source_location.id,
-            'location_dest_id': source_location.id,
+            'location_dest_id': dest_location.id,
             'company_id': production.company_id.id,
             'operation_id': move_line.operation_id.id,
             'price_unit': move_line.price_unit,
@@ -203,6 +198,13 @@ class MrpStockMoveLocationWizard(models.TransientModel):
             res = {'domain': {'owner_id': [('id', '=', self.origin_location_id.partner_id.id)]}}
         else:
             res = {'domain': {'owner_id': []}}
+        if self.origin_location_id:
+            warehouse_id = self.origin_location_id.get_warehouse().id
+            picking_type_id = self.env['stock.picking.type'].search([
+                ('code', '=', 'internal'), ('warehouse_id', '=', warehouse_id)
+            ], limit=1).id
+            if picking_type_id:
+                self.picking_type_id = picking_type_id
         for line in self.stock_move_location_line_ids:
             line.location_id = self.origin_location_id
             qty_todo, qty_done = line._get_available_quantity()

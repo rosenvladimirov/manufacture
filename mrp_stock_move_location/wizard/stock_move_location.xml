@@ -15,7 +15,7 @@
               <field name="edit_locations" widget="boolean_toggle"/>
           </div>
           <group name="picking_type">
-              <field name="picking_type_id"/>
+              <field name="picking_type_id" options="{'no_create': True}"/>
           </group>
           <group name="main">
               <field name="origin_location_disable" invisible="1"/>

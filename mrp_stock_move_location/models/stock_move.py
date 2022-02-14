@@ -27,8 +27,17 @@ class StockMove(models.Model):
             if record.raw_material_production_id:
                 production_id = record.raw_material_production_id
                 move_raw_ids = production_id.move_raw_ids.filtered(lambda r: r.product_id == record.product_id)
+                # manufacture_route = self.env.ref('mrp.route_warehouse0_manufacture', raise_if_not_found=False)
+                #
+                # if self._context.get('force_pass'):
+                #     if record.id in move_raw_ids.ids \
+                #             and manufacture_route.id not in record.product_id.product_tmpl_id.mapped('route_ids').ids \
+                #             and production_id.stock_move_lines_ids \
+                #             and not production_id.stock_move_lines_ids. \
+                #             filtered(lambda r: r.product_id == record.product_id):
+                #         pass
                 reserved_availability = {move: move.reserved_availability for move in move_raw_ids}
-                _logger.info("RESERVATION %s:%s" % (move_raw_ids, reserved_availability))
+                _logger.info("RESERVATION %s:%s:%s" % (record.product_id.display_name, move_raw_ids, reserved_availability))
                 if record.id in move_raw_ids.ids and production_id.stock_move_lines_ids:
                     for line in production_id.stock_move_lines_ids. \
                             sorted(lambda r: "%s-%s" % (r.product_id.id, r.lot_id.id)). \
@@ -65,16 +74,30 @@ class StockMove(models.Model):
     def _action_assign(self):
         for record in self:
             if record.raw_material_production_id:
+                manufacture_route = self.env.ref('mrp.route_warehouse0_manufacture', raise_if_not_found=False)
                 production_id = record.raw_material_production_id
                 move_raw_ids = production_id.move_raw_ids.filtered(lambda r: r.product_id == record.product_id)
+                _logger.info(
+                    "TRY ASSING %s:%s:%s:%s-%s" % (record.product_id.display_name, production_id.stock_move_lines_ids. \
+                                               filtered(lambda r: r.product_id == record.product_id and r.state == 'done'),
+                                               record, manufacture_route.id,
+                                               record.product_id.product_tmpl_id.mapped('route_ids').ids))
+                # and manufacture_route.id not in record.product_id.product_tmpl_id.mapped('route_ids').ids \
+
                 if record.id in move_raw_ids.ids \
                         and production_id.stock_move_lines_ids \
                         and not production_id.stock_move_lines_ids.\
-                        filtered(lambda r: r.product_id == record.product_id):
-                    raise UserError(_('There is no quantity available for the product (% s) in the special transfer.\n'
-                                      'Reservations are not possible if a special transfer is available.\n'
-                                      'Remove the transfer link from the production order.') %
-                                    record.product_id.display_name)
+                        filtered(lambda r: r.product_id == record.product_id and r.state == 'done'):
+                    if self._context.get('force_pass'):
+                        _logger.info("NOT ASSING %s:%s:%s:%s-%s" % (record.product_id.display_name, production_id.stock_move_lines_ids.\
+                        filtered(lambda r: r.product_id == record.product_id),
+                        record, manufacture_route.id, record.product_id.product_tmpl_id.mapped('route_ids').ids))
+                        continue
+                    # raise UserError(_('There is no quantity available for the product (% s) in the special transfer.\n'
+                    #                   'Reservations are not possible if a special transfer is available.\n'
+                    #                   'Remove the transfer link from the production order.') %
+                    #                 record.product_id.display_name)
+            super(StockMove, record)._action_assign()
 
 
 class StockMoveLine(models.Model):

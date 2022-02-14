@@ -112,6 +112,10 @@
                 <field name="operation_ids" invisible="1"/>
                 <field name="operation_id" domain="[('id', 'in', operation_ids)]"/>
             </field>
+            <xpath expr="//group/field[@name='workorder_id']" position="attributes">
+                <attribute name="domain">[('production_id','=', raw_material_production_id)]</attribute>
+                <attribute name="invisible">0</attribute>
+            </xpath>
         </field>
     </record>
 </odoo>

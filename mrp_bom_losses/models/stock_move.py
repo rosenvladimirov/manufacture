@@ -13,13 +13,14 @@ class StockMove(models.Model):
 
     operation_ids = fields.One2many("mrp.routing.workcenter", compute="_compute_operation_ids")
 
-    @api.depends('production_id.bom_id')
+    @api.depends('production_id.bom_id', 'raw_material_production_id')
+    @api.multi
     def _compute_operation_ids(self):
         for move in self:
-            record = []
-            for operation in move.production_id.bom_id.mapped("bom_line_ids"):
-                record.append(operation.operation_id.id)
-            move.operation_ids = False
+            move.operation_ids = self.env['mrp.routing.workcenter']
+            if move.raw_material_production_id:
+                for operation in move.raw_material_production_id.bom_id.mapped("bom_line_ids"):
+                    move.operation_ids |= operation.operation_id
 
     @api.model
     def _prepare_account_move_line(self, qty, cost, credit_account_id, debit_account_id):
@@ -55,30 +56,34 @@ class StockMove(models.Model):
                 continue
             if move.product_id.type != 'consu':
                 continue
-            amount = move.price_unit * move.quantity_done
+            price_unit = move.price_unit
+            if move.workorder_id and move.product_id == move.workorder_id.operation_id.user_product_id:
+                price_unit = move.workorder_id.user_price_unit
+            if move.workorder_id and move.product_id == move.workorder_id.operation_id.material_product_id:
+                price_unit = move.workorder_id.material_price_unit
+            if move.product_id.type == 'consu' and price_unit == 0.0:
+                price_unit = move.product_id.standard_price
+                move.price_unit = price_unit
             company_from = move._is_out() and move.mapped('move_line_ids.location_id.company_id') or False
             company_to = move._is_in() and move.mapped('move_line_ids.location_dest_id.company_id') or False
-            _logger.info("MOVE CREATE %s:%s:%s" % (move._is_in(), move._is_out(), move.product_id.type))
-            if move._is_in():
-                journal_id, acc_src, acc_dest, acc_valuation = move._get_accounting_data_for_valuation()
-                move.with_context(force_company=company_to.id,
-                                  force_valuation_amount=amount,
-                                  forced_quantity=move.quantity_done)._create_account_move_line(acc_src, acc_valuation,
-                                                                                                journal_id)
-            if move._is_out():
-                journal_id, acc_src, acc_dest, acc_valuation = move._get_accounting_data_for_valuation()
-                if move.product_id.type == 'consu':
+            _logger.info("MOVE CREATE %s:%s:%s:%s" % (move._is_in(), move._is_out(), move.product_id.type, price_unit))
+            if move.product_id.type == 'consu':
+                if move._is_in():
+                    amount = abs(price_unit * move.quantity_done)
+                    journal_id, acc_src, acc_dest, acc_valuation = move._get_accounting_data_for_valuation()
+                    move.with_context(force_company=company_to.id,
+                                      force_valuation_amount=amount,
+                                      forced_quantity=move.quantity_done)._create_account_move_line(acc_src, acc_valuation,
+                                                                                                    journal_id)
+                if move._is_out():
+                    amount = -abs(price_unit * move.quantity_done)
+                    journal_id, acc_src, acc_dest, acc_valuation = move._get_accounting_data_for_valuation()
                     move.with_context(force_company=company_from.id,
                                       force_valuation_amount=amount,
                                       forced_quantity=move.quantity_done)._create_account_move_line(acc_dest,
                                                                                                     acc_valuation,
                                                                                                     journal_id)
-                else:
-                    move.with_context(force_company=company_from.id,
-                                      force_valuation_amount=amount,
-                                      forced_quantity=move.quantity_done)._create_account_move_line(acc_valuation,
-                                                                                                    acc_dest,
-                                                                                                    journal_id)
+
             if move.company_id.anglo_saxon_accounting:
                 journal_id, acc_src, acc_dest, acc_valuation = move._get_accounting_data_for_valuation()
                 if move._is_dropshipped():
@@ -126,3 +131,20 @@ class StockMoveLine(models.Model):
                     record.used_special_qty = abs(used_special_qty)
                     record.progress = record.used_special_qty / record.special_qty * 100
                 _logger.info("UPDATED %s%s" % (record.special_qty, record.used_special_qty))
+
+    @api.multi
+    def write(self, vals):
+        res = super(StockMoveLine, self).write(vals)
+        if 'workorder_id' in vals and 'product_id' in vals:
+            for record in self:
+                if record.product_id.type == 'consu':
+                    record.workorder_id.user_price_unit = record.product_id.standard_price
+        return res
+
+    @api.model
+    def create(self, vals):
+        res = super(StockMoveLine, self).create(vals)
+        if 'workorder_id' in vals and 'product_id' in vals:
+            if res.product_id.type == 'consu':
+                res.workorder_id.user_price_unit = res.product_id.standard_price
+        return res

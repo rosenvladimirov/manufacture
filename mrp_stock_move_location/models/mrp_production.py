@@ -25,4 +25,17 @@ class MrpProduction(models.Model):
         copy=False,
     )
 
+    try_reservation = fields.Boolean(
+        string='Try reservation',
+        compute='_compute_try_reservation',
+        store=True
+    )
 
+    @api.depends('move_raw_ids.reserved_availability')
+    @api.multi
+    def _compute_try_reservation(self):
+        for record in self:
+            if record.state not in ('done', 'cancel'):
+                record.try_reservation = not any([x for x in record.move_raw_ids.mapped('move_line_ids')])
+            else:
+                record.try_reservation = False

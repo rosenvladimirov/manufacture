@@ -15,6 +15,8 @@
         'web_widget_x2many_2d_matrix',
     ],
     'data': [
+        'data/product_attribute.xml',
+        'data/product_attribute_value.xml',
         'wizards/bom_manage_variant_view.xml',
         'views/mrp_bom_view.xml',
     ],

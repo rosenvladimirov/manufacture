@@ -9,10 +9,20 @@
                 <field name="company_id" position="before">
                     <field name="picking_move_ids" widget="many2many_tags" options="{'open_view': True}" attrs="{'invisible': [('picking_move_ids', '=', [])]}" readonly="1"/>
                 </field>
+                <field name="origin" position="after">
+                    <field name="try_reservation" invisible="1"/>
+                </field>
                 <xpath expr="//notebook" position="inside">
-                    <page string="Transfered special" attrs="{'invisible': [('stock_move_lines_ids', '=', [])]}">
+                    <page string="Transferred special" attrs="{'invisible': [('stock_move_lines_ids', '=', [])]}">
                       <field name="stock_move_lines_ids"/>
                     </page>
+                </xpath>
+                <xpath expr="//header" position="inside">
+                    <button type="action"
+                            name="%(mrp_stock_move_location.wiz_mrp_stock_move_location_action)d"
+                            string="Transfer materials" class="btn-primary"
+                            attrs="{'invisible': [('try_reservation', '=', False)]}"
+                            context="{'default_merge_qty': False, 'default_create_order_point': False, 'default_destination_location_id': location_src_id}"/>
                 </xpath>
             </field>
         </record>

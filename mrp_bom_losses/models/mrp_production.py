@@ -159,12 +159,6 @@ class MrpProduction(models.Model):
                     consumed_moves = production.move_raw_ids.filtered(lambda x: x.state == 'done')
                 for move in consumed_moves.sorted(lambda r: r.display_name):
                     if move.product_id.type in ('product', 'consu'):
-                        # move to add extra qty fo loses in different move
-                        # coef = 1
-                        # if move.bom_line_id:
-                        #     coef = move.bom_line_id.loss / 100
-
-
                         # if self._context.get('force_accounting_date'):
                         #     product = move.product_id.with_context(
                         #         dict(self._context, to_date=self._context['force_accounting_date']))
@@ -175,31 +169,33 @@ class MrpProduction(models.Model):
                         qty_at_time = 0.0 # not used
                         price_unit = move.price_unit
 
-                        if move.product_id.type == 'consu' \
-                                and move.workorder_id.operation_id \
-                                and (move.workorder_id.operation_id.user_product_id == move.product_id or
-                                     move.workorder_id.operation_id.material_product_id == move.product_id):
-                            if move.workorder_id and move.product_id == move.workorder_id.operation_id.user_product_id:
-                                price_unit = move.workorder_id.user_price_unit
-                            if move.workorder_id and move.product_id == move.workorder_id.operation_id.material_product_id:
-                                price_unit = move.workorder_id.material_price_unit
-                            price_unit = price_unit == 0.0 and move.product_id.standard_price
+                        if move.product_id.type == 'consu' and price_unit == 0.0:
+                            price_unit = move.product_id.standard_price
+                            move.price_unit = price_unit
 
                         if move.product_id.type == 'consu' \
-                                and move.quantity_done == 0.0 \
                                 and move.workorder_id.operation_id \
                                 and (move.workorder_id.operation_id.user_product_id == move.product_id or
                                      move.workorder_id.operation_id.material_product_id == move.product_id):
-                            cycle_number = math.ceil(
-                                product_qty / move.workorder_id.operation_id.workcenter_id.capacity)
-                            time_cycle = move.workorder_id.operation_id.get_time_cycle(quantity=product_qty,
-                                                                                       product=production.product_id)
-                            duration_expected = (
-                                    cycle_number * time_cycle * 100.0 / move.workorder_id.operation_id.workcenter_id.time_efficiency)
-                            move.move_line_ids.write({
-                                'qty_done': move.bom_line_id.product_qty * duration_expected * 60,
-                            })
+                            if move.product_id == move.workorder_id.operation_id.user_product_id:
+                                price_unit = move.workorder_id.user_price_unit
+                            if move.product_id == move.workorder_id.operation_id.material_product_id:
+                                price_unit = move.workorder_id.material_price_unit
+                            # price_unit = price_unit == 0.0 and move.product_id.standard_price
+
+                            if move.quantity_done == 0.0:
+                                cycle_number = math.ceil(
+                                    product_qty / move.workorder_id.operation_id.workcenter_id.capacity)
+                                time_cycle = move.workorder_id.operation_id.get_time_cycle(quantity=product_qty,
+                                                                                           product=production.product_id)
+                                duration_expected = (
+                                        cycle_number * time_cycle * 100.0 / move.workorder_id.operation_id.workcenter_id.time_efficiency)
+                                move.move_line_ids.write({
+                                    'qty_done': move.bom_line_id.product_qty * duration_expected * 60,
+                                })
                             # price_unit = price_unit != 0.0 and move.product_id.standard_price
+
+                        # _logger.info("PRICE PRICE %s:%s:%s" % (price_unit, move.price_unit, move.workorder_id.operation_id and move.workorder_id.operation_id.user_product_id or 'NO OPERATION'))
 
                         for move_line in move.move_line_ids.filtered(lambda r: r.state == 'done'):
                             qty = move_line.qty_done
@@ -209,10 +205,10 @@ class MrpProduction(models.Model):
                             amount_line = production.company_id.currency_id.round(abs(price_unit) * valued_quantity)
                             amount += amount_line
                             info.append(_("Product: %s\t%s*%s\t%s\t%s") % (move.product_id.display_name, valued_quantity, abs(price_unit), amount_line, amount))
-                            _logger.info("AMOUNT %s(%s): \n(%s*%s, %s) = %s at date  %s" % (
-                            move.product_id.display_name, qty_at_time, valued_quantity, abs(price_unit),
+                            _logger.info("AMOUNT %s(%s)-%s: \n(%s*%s, %s) = %s" % (
+                            move.product_id.display_name, move.product_id.type, qty, valued_quantity, abs(price_unit),
                             production.company_id.currency_id.round(abs(price_unit) * valued_quantity), amount,
-                            self._context['force_accounting_date']))
+                            ))
                 msg = _("Info for calculations lines:\n%s ") % ("\n".join(info),)
                 msg += _('\nSummarize: %s for %s = %s') % (product_qty, amount, amount / product_qty)
                 production.message_post(body=msg)

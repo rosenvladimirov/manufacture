@@ -7,10 +7,10 @@
             <field name="inherit_id" ref="stock.view_picking_form"/>
             <field name="arch" type="xml">
                 <xpath expr="//header/button[@name='action_assign']" position="before">
-                    <button name="mrp_action_assign" attrs="{'invisible': [('production_ids', '=', False)]}" string="MRP Check Availability" type="object" class="oe_highlight" groups="base.group_user"/>
+                    <button name="mrp_action_assign" attrs="{'invisible': [('production_ids', '=', False)]}" string="MRP Check Availability" type="object" class="oe_highlight" groups="base.group_user" context="{'force_pass': True}"/>
                 </xpath>
                 <field name="owner_id" position="before">
-                    <field name="production_ids" widget="many2many_tags"/>
+                    <field name="production_ids" widget="many2many_tags" options="{'open_view': True}"/>
                     <div colspan="2" col="2">
                         <button name="update_productions" string="Assign Productions" type="object" attrs="{'invisible': ['|',('move_line_exist', '=', False),('state', 'not in', ('draft','assigned','confirmed'))]}"
                             class="oe_link"/>
