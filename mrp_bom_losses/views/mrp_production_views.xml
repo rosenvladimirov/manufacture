@@ -40,6 +40,8 @@
                 <field name="amount"/>
                 <field name="service_amount" attrs="{'readonly': [('state', 'in', ['done','cancel'])]}"/>
                 <field name="calculate_price"/>
+                <field name="own_amount"/>
+                <field name="own_calculate_price"/>
             </field>
             <field name="bom_id" position="before">
                 <field name="progress" widget="progressbar"/>

@@ -11,14 +11,6 @@ _logger = logging.getLogger(__name__)
 class MrpWorkorder(models.Model):
     _inherit = 'mrp.workorder'
 
-    # stock_move_lines_ids = fields.Many2many(
-    #    comodel_name='mrp.production',
-    #    relation='mrp_production_stock_move_line_rel',
-    #    column1='mrp_production_id',
-    #    column2='stock_move_line_id',
-    #    string='Stock moves',
-    # )
-
     def _generate_lot_ids(self):
         super(MrpWorkorder, self)._generate_lot_ids()
         # _logger.info("_generate_lot_ids %s:%s" % (self.production_id.stock_move_lines_ids,
@@ -29,7 +21,7 @@ class MrpWorkorder(models.Model):
             active_line_unlink_ids = self.env['stock.move.line']
             used_special_qty_ids = self.move_raw_ids
             for line in used_special_qty_ids.mapped('move_line_ids').\
-                    filtered(lambda r: r.lot_id and r.product_id.id in stock_move_lines_ids):
+                    filtered(lambda r: r.lot_id and r.lot_produced_id and r.product_id.id in stock_move_lines_ids):
                 if not product_qty.get(line.product_id):
                     product_qty[line.product_id] = {}
                 if not product_qty[line.product_id].get(line.lot_id):
@@ -50,7 +42,7 @@ class MrpWorkorder(models.Model):
                     active_line_lot_ids = self.active_move_line_ids. \
                         filtered(lambda r: r.product_id == product_id and r.lot_id == lot_id and r.qty_done != 0.0)
                     move_id = line[2]
-                    qty_done = move_id.unit_factor * self.qty_producing
+                    qty_done = (move_id.unit_factor * self.qty_producing) - qty_to_use
                     qty_rest = line[0] - line[1]
                     qty_to_use += qty_rest > qty_done and qty_done or qty_rest
                     _logger.info("PRODUCT-LOT %s:%s(%s=%s)" % (product_id.display_name, lot_id.name, qty_rest, qty_to_use))

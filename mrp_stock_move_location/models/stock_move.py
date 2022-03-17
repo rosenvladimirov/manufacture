@@ -37,11 +37,19 @@ class StockMove(models.Model):
                 #             filtered(lambda r: r.product_id == record.product_id):
                 #         pass
                 reserved_availability = {move: move.reserved_availability for move in move_raw_ids}
-                _logger.info("RESERVATION %s:%s:%s" % (record.product_id.display_name, move_raw_ids, reserved_availability))
+                used_lots = move_raw_ids.mapped('move_line_ids').mapped('lot_id')
+                _logger.info(
+                    "RESERVATION %s:%s:%s:%s" %
+                    (record.product_id.display_name, move_raw_ids, reserved_availability, used_lots))
                 if record.id in move_raw_ids.ids and production_id.stock_move_lines_ids:
                     for line in production_id.stock_move_lines_ids. \
                             sorted(lambda r: "%s-%s" % (r.product_id.id, r.lot_id.id)). \
-                            filtered(lambda r: r.product_id == record.product_id):
+                            filtered(lambda r: r.product_id == record.product_id and r.lot_id.id not in used_lots.ids):
+                        line_available_quantity = line.move_id.product_uom._compute_quantity(
+                            line.qty_done,
+                            line.product_id.uom_id,
+                            rounding_method='HALF-UP')
+
                         missing_reserved_uom_quantity = record.product_uom_qty - reserved_availability[record]
                         missing_reserved_quantity = record.product_uom._compute_quantity(missing_reserved_uom_quantity,
                                                                                          record.product_id.uom_id,
@@ -53,8 +61,8 @@ class StockMove(models.Model):
                         available_quantity = self.env['stock.quant']. \
                             _get_available_quantity(record.product_id, record.location_id, line.lot_id)
 
-                        if available_quantity >= line.qty_done:
-                            available_quantity = line.qty_done
+                        if available_quantity >= line_available_quantity:
+                            available_quantity = line_available_quantity
 
                         if float_is_zero(available_quantity, precision_rounding=record.product_id.uom_id.rounding):
                             continue
@@ -62,6 +70,9 @@ class StockMove(models.Model):
                             quantity = available_quantity
                         elif missing_reserved_quantity < available_quantity:
                             quantity = missing_reserved_quantity
+                        _logger.info("%s:qty=%s:missing_reserved_quantity=%s:available_quantity=%s" %
+                                     (record.product_id.display_name, quantity, missing_reserved_quantity,
+                                      available_quantity))
                         if reserved_quant is None:
                             reserved_quant = lambda: None
                         reserved_quant.location_id = record.location_id
@@ -72,32 +83,46 @@ class StockMove(models.Model):
         return super(StockMove, self)._prepare_move_line_vals(quantity=quantity, reserved_quant=reserved_quant)
 
     def _action_assign(self):
-        for record in self:
-            if record.raw_material_production_id:
-                manufacture_route = self.env.ref('mrp.route_warehouse0_manufacture', raise_if_not_found=False)
-                production_id = record.raw_material_production_id
-                move_raw_ids = production_id.move_raw_ids.filtered(lambda r: r.product_id == record.product_id)
+        manufacture_route = self.env.ref('mrp.route_warehouse0_manufacture', raise_if_not_found=False)
+        for move in self.filtered(lambda m: m.state in ['assigned', 'confirmed', 'waiting', 'partially_available']):
+            if move.raw_material_production_id:
+                production_id = move.raw_material_production_id
+                move_raw_ids = production_id.move_raw_ids.filtered(lambda r: r.product_id == move.product_id)
                 _logger.info(
-                    "TRY ASSING %s:%s:%s:%s-%s" % (record.product_id.display_name, production_id.stock_move_lines_ids. \
-                                               filtered(lambda r: r.product_id == record.product_id and r.state == 'done'),
-                                               record, manufacture_route.id,
-                                               record.product_id.product_tmpl_id.mapped('route_ids').ids))
+                    "TRY ASSIGN %s:%s:%s:%s:%s-%s" % (
+                        move.product_id.display_name, production_id.stock_move_lines_ids. \
+                            filtered(lambda r: r.product_id == move.product_id and r.state == 'done'),
+                        move_raw_ids, move, manufacture_route.id,
+                        move.product_id.product_tmpl_id.mapped('route_ids').ids))
                 # and manufacture_route.id not in record.product_id.product_tmpl_id.mapped('route_ids').ids \
 
-                if record.id in move_raw_ids.ids \
+                if move.id in move_raw_ids.ids \
                         and production_id.stock_move_lines_ids \
-                        and not production_id.stock_move_lines_ids.\
-                        filtered(lambda r: r.product_id == record.product_id and r.state == 'done'):
-                    if self._context.get('force_pass'):
-                        _logger.info("NOT ASSING %s:%s:%s:%s-%s" % (record.product_id.display_name, production_id.stock_move_lines_ids.\
-                        filtered(lambda r: r.product_id == record.product_id),
-                        record, manufacture_route.id, record.product_id.product_tmpl_id.mapped('route_ids').ids))
+                        and not production_id.stock_move_lines_ids. \
+                        filtered(lambda r: r.product_id == move.product_id and r.state == 'done') \
+                        and move._context.get('force_pass'):
+                        _logger.info("NOT ASSIGN %s:%s:%s:%s-%s" % (move.product_id.display_name,
+                                                                    production_id.stock_move_lines_ids.filtered(
+                                                                        lambda r: r.product_id == move.product_id),
+                                                                    move,
+                                                                    manufacture_route.id,
+                                                                    move.product_id.product_tmpl_id.mapped(
+                                                                        'route_ids').ids))
                         continue
-                    # raise UserError(_('There is no quantity available for the product (% s) in the special transfer.\n'
-                    #                   'Reservations are not possible if a special transfer is available.\n'
-                    #                   'Remove the transfer link from the production order.') %
-                    #                 record.product_id.display_name)
-            super(StockMove, record)._action_assign()
+
+                if move.id in move_raw_ids.ids \
+                        and production_id.stock_move_lines_ids \
+                        and production_id.stock_move_lines_ids. \
+                        filtered(lambda r: r.product_id == move.product_id and r.state == 'done') \
+                        and move.state == 'assigned' \
+                        and move.product_uom_qty - move.reserved_availability != 0:
+                    if move.product_uom_qty - move.reserved_availability > 0:
+                        move.state = 'partially_available'
+                    if move.reserved_availability == 0:
+                        move.state = 'confirmed'
+                    _logger.info("MOVE FORWARD TO ASSIGN %s:%s:%s" % (
+                        move.product_id.display_name, move.product_uom_qty - move.reserved_availability, move.state))
+            super(StockMove, move)._action_assign()
 
 
 class StockMoveLine(models.Model):

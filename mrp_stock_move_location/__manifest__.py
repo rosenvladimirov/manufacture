@@ -16,9 +16,9 @@
         'mrp_bom_multi',
     ],
     'data': [
+        'wizard/stock_move_location.xml',
         'views/mrp_production_views.xml',
         'views/stock_picking_views.xml',
-        'wizard/stock_move_location.xml',
     ],
     'demo': [
     ],

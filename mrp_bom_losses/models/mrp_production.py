@@ -24,7 +24,8 @@ class MrpProduction(models.Model):
                                         inverse='_inverse_raw_move_lines', string="Raw Materials Detail operations")
     move_consumed_ids = fields.One2many('stock.move', compute='_compute_consumed_move', string="Consumed components")
     location_virtual_id = fields.Many2one('stock.location', 'Finished Products Location',
-                                          default=lambda self: self.product_id and self.product_id.property_stock_production.id,
+                                          default=lambda
+                                              self: self.product_id and self.product_id.property_stock_production.id,
                                           readonly=True,
                                           help="Location where the system will produced the product.")
     amount = fields.Float(digits=dp.get_precision('Account'), string='Production Amount')
@@ -34,6 +35,8 @@ class MrpProduction(models.Model):
                                   inverse='_set_service_amount', store=True)
     overhead_amount = fields.Float(string='Overhead', help="For Value Overhead percent enter % ratio between 0-1.",
                                    default='0.0')
+    own_amount = fields.Float(digits=dp.get_precision('Account'), string='Own Materials Amount')
+    own_calculate_price = fields.Float(string='Own Calculate Price')
     analytic_account_id = fields.Many2one('account.analytic.account', string="Analytic Account")
     acc_move_line_ids = fields.One2many('account.move.line', 'production_id', string='Account move lines')
     has_account_move = fields.Boolean(compute="_compute_has_account_move")
@@ -126,7 +129,7 @@ class MrpProduction(models.Model):
     @api.multi
     def _calculate_amount(self, consumed_moves=False):
         for production in self:
-            amount = 0.0
+            amount = own_amount = 0.0
             planned_cost = False
             product_qty = sum(move.quantity_done for move in production.move_finished_ids)
 
@@ -149,9 +152,13 @@ class MrpProduction(models.Model):
                         operation_products += [x.material_product_id for x in operations]
                         time_cycle_manual = [x.time_cycle_manual for x in operations if x.time_cycle == 'manual']
                         if move.product_id in operation_products and time_cycle_manual:
-                            move.price_unit * qty * mean(time_cycle_manual)
+                            amount += move.price_unit * qty * mean(time_cycle_manual)
+                            if move.product_id.product_tmpl_id.own_mrp_component:
+                                own_amount += move.price_unit * qty * mean(time_cycle_manual)
                         else:
                             amount += move.price_unit * qty
+                            if move.product_id.product_tmpl_id.own_mrp_component:
+                                own_amount += move.price_unit * qty
                 product_qty = production.product_qty
             else:
                 info = []
@@ -166,7 +173,7 @@ class MrpProduction(models.Model):
                         #         move.price_unit = product.account_value / product.qty_at_date
                         #     qty_at_time = product.qty_at_date
 
-                        qty_at_time = 0.0 # not used
+                        qty_at_time = 0.0  # not used
                         price_unit = move.price_unit
 
                         if move.product_id.type == 'consu' and price_unit == 0.0:
@@ -199,23 +206,29 @@ class MrpProduction(models.Model):
 
                         for move_line in move.move_line_ids.filtered(lambda r: r.state == 'done'):
                             qty = move_line.qty_done
-                            valued_quantity = move_line.product_uom_id.\
+                            valued_quantity = move_line.product_uom_id. \
                                 _compute_quantity(qty, move_line.product_id.uom_id)
                             # qty = move.product_uom._compute_quantity(qty, move.product_id.uom_id)
                             amount_line = production.company_id.currency_id.round(abs(price_unit) * valued_quantity)
                             amount += amount_line
-                            info.append(_("Product: %s\t%s*%s\t%s\t%s") % (move.product_id.display_name, valued_quantity, abs(price_unit), amount_line, amount))
+                            if move_line.product_id.product_tmpl_id.own_mrp_component:
+                                own_amount += amount_line
+                            info.append(_("Product: %s\t%s*%s\t%s\t%s") % (
+                            move.product_id.display_name, valued_quantity, abs(price_unit), amount_line, amount))
                             _logger.info("AMOUNT %s(%s)-%s: \n(%s*%s, %s) = %s" % (
-                            move.product_id.display_name, move.product_id.type, qty, valued_quantity, abs(price_unit),
-                            production.company_id.currency_id.round(abs(price_unit) * valued_quantity), amount,
+                                move.product_id.display_name, move.product_id.type, qty, valued_quantity,
+                                abs(price_unit),
+                                production.company_id.currency_id.round(abs(price_unit) * valued_quantity), amount,
                             ))
                 msg = _("Info for calculations lines:\n%s ") % ("\n".join(info),)
                 msg += _('\nSummarize: %s for %s = %s') % (product_qty, amount, amount / product_qty)
                 production.message_post(body=msg)
             amount += production.service_amount
             production.amount = amount
+            production.own_amount = own_amount
             if product_qty > 0.0:
                 production.calculate_price = amount / product_qty
+                production.own_calculate_price = own_amount / product_qty
 
     def _cal_price(self, consumed_moves):
         for production in self:
@@ -406,4 +419,3 @@ class MrpProduction(models.Model):
 
 mrpproduction._generate_moves = MrpProduction._generate_moves
 mrpproduction._update_raw_move = MrpProduction._update_raw_move
-

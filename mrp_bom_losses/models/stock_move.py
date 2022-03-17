@@ -12,6 +12,7 @@ class StockMove(models.Model):
     _inherit = 'stock.move'
 
     operation_ids = fields.One2many("mrp.routing.workcenter", compute="_compute_operation_ids")
+    own_value = fields.Float(copy=False)
 
     @api.depends('production_id.bom_id', 'raw_material_production_id')
     @api.multi
@@ -97,6 +98,12 @@ class StockMove(models.Model):
                                       forced_quantity=move.quantity_done)._create_account_move_line(acc_dest, acc_src,
                                                                                                     journal_id)
         return res
+
+    def _run_valuation(self, quantity=None):
+        value_to_return = super(StockMove, self)._run_valuation(quantity=quantity)
+        if self.raw_material_production_id and self.raw_material_production_id.own_amount:
+            self.own_value = self.raw_material_production_id.own_amount
+        return value_to_return
 
 
 class StockMoveLine(models.Model):

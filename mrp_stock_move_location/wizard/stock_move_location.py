@@ -80,6 +80,10 @@ class MrpStockMoveLocationWizard(models.TransientModel):
         comodel_name='mrp.production',
         string='Productions',
     )
+    exclude_picking_ids = fields.Many2many(
+        string="Excluded Pickings",
+        comodel_name="stock.picking",
+    )
 
     @api.depends('edit_locations')
     def _compute_readonly_locations(self):
@@ -174,6 +178,7 @@ class MrpStockMoveLocationWizard(models.TransientModel):
             'date_expected': production.date_planned_start,
             'product_id': move_line.product_id.id,
             'product_uom_qty': move_line.product_uom_qty,
+            'real_product_uom_qty': move_line.product_uom_qty,
             'product_uom': move_line.product_uom.id,
             'location_id': source_location.id,
             'location_dest_id': dest_location.id,
@@ -232,6 +237,19 @@ class MrpStockMoveLocationWizard(models.TransientModel):
         for line in self.stock_move_location_line_ids:
             line.owner_id = self.owner_id
 
+    @api.onchange('exclude_picking_ids')
+    def _onchange_exclude_picking_ids(self):
+        if len(self.exclude_picking_ids.ids) > 0:
+            move_ids = self.exclude_picking_ids.mapped('move_line_ids')
+            for group_id, lines in groupby(move_ids.sorted(lambda r: r.product_id.id), lambda r: r.product_id):
+                exclude_lines = list(lines)
+                stock_move_location_line_ids = self.stock_move_location_line_ids.\
+                    filtered(lambda r: r.product_id == group_id)
+                qty = sum([x.ordered_qty for x in exclude_lines])
+                stock_move_location_line_ids.update({
+                    'exclude_product_uom_qty': qty,
+                })
+
     def _get_locations_domain(self):
         return [('usage', '=', 'internal')]
 
@@ -284,7 +302,7 @@ class MrpStockMoveLocationWizard(models.TransientModel):
         product = lines[0].product_id
         product_uom_id = lines[0].product_uom.id
         production_ids = self.production_ids
-        qty = sum([x.product_uom_qty for x in lines])
+        qty = sum([x.real_product_uom_qty for x in lines])
         return {
             "name": product.display_name,
             "location_id": location_from_id,
@@ -329,6 +347,12 @@ class MrpStockMoveLocationWizard(models.TransientModel):
         if any([x for x in self.stock_move_location_line_ids if x.package_id]):
             self._action_move_location(picking)
         self.picking_id = picking
+        if self.exclude_picking_ids:
+            for line in self.exclude_picking_ids:
+                line.write({
+                    'production_ids': [(6, False, list(set(line.production_ids.ids + self.production_ids.ids)))],
+                })
+
         return self._get_picking_action(picking.id)
 
     def _get_picking_action(self, pickinig_id):

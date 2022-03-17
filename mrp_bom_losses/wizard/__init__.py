@@ -4,3 +4,4 @@
 from . import workorder_add_component_lot
 # from . import production_view_consumptions
 from . import generate_sub_levels
+from . import change_production_qty

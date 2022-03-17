@@ -26,5 +26,15 @@
                 </xpath>
             </field>
         </record>
+        <record id="mrp_production_tree_view" model="ir.ui.view">
+            <field name="name">mrp.production.tree</field>
+            <field name="model">mrp.production</field>
+            <field name="inherit_id" ref="mrp.mrp_production_tree_view"/>
+            <field name="arch" type="xml">
+                <field name="state" position="before">
+                    <field name="picking_move_ids" widget="many2many_tags"/>
+                </field>
+            </field>
+        </record>
     </data>
 </odoo>

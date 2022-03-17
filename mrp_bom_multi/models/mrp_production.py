@@ -20,6 +20,7 @@ class MrpProduction(models.Model):
     sale_line_ids = fields.Many2many('sale.order.line', string='Sale Line')
     merge_pickings_ids = fields.One2many('mrp.production.merge', 'production_id', 'Merged MO')
     location_ids = fields.One2many('stock.location', string='Locations', compute="_compute_location_ids")
+    product_tmpl_id = fields.Many2one(store=True)
 
     @api.multi
     def _compute_location_ids(self):

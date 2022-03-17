@@ -64,9 +64,18 @@ class MrpStockMoveLocationWizardLine(models.TransientModel):
         comodel_name='stock.production.lot',
         domain="[('product_id','=',product_id)]"
     )
+    exclude_product_uom_qty = fields.Float(
+        string="Exclude Quantity to move",
+        digits=dp.get_precision('Product Unit of Measure'),
+    )
     product_uom_qty = fields.Float(
         string="Quantity to move",
         digits=dp.get_precision('Product Unit of Measure'),
+    )
+    real_product_uom_qty = fields.Float(
+        string="Real Quantity to move",
+        digits=dp.get_precision('Product Unit of Measure'),
+        compute="",
     )
     max_quantity = fields.Float(
         string="Max quantity to move",
@@ -148,6 +157,12 @@ class MrpStockMoveLocationWizardLine(models.TransientModel):
             ]
             quants = self.env['stock.quant'].search(search_args)
             record.lot_ids = [(6, 0, quants.mapped('lot_id').ids)]
+
+    @api.multi
+    @api.depends('product_uom_qty', 'exclude_product_uom_qty')
+    def _compute_real_product_uom_qty(self):
+        for record in self:
+            record.real_product_uom_qty = record.product_uom_qty - record.exclude_product_uom_qty
 
     @api.onchange('product_id', 'lot_id', 'package_id')
     def onchange_product_id(self):
