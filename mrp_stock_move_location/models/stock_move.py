@@ -3,10 +3,9 @@
 
 from odoo import api, fields, models, _
 from itertools import groupby
-import logging
-
 from odoo.exceptions import UserError, RedirectWarning
 from odoo.tools import float_is_zero
+import logging
 
 _logger = logging.getLogger(__name__)
 
@@ -21,6 +20,24 @@ class StockMove(models.Model):
         column2='mrp_production_id',
         string='Productions',
     )
+
+    def _update_reserved_quantity(self, need, available_quantity, location_id, lot_id=None, package_id=None, owner_id=None, strict=True):
+        _logger.info("UPDATE RESERVATION %s:%s:%s:%s::%s(%s)" % (self.product_id.display_name, need, available_quantity, location_id, lot_id, self._context))
+        if self._context.get('force_pass') and self.raw_material_production_id:
+            production_id = self.raw_material_production_id
+            move_raw_ids = production_id.move_raw_ids.filtered(lambda r: r.product_id == self.product_id)
+            used_lots = move_raw_ids.mapped('move_line_ids').mapped('lot_id')
+            stock_move_lines_ids = production_id.stock_move_lines_ids.\
+                sorted(lambda r: "%s-%s" % (r.product_id.id, r.lot_id.id)). \
+                filtered(lambda r: r.product_id == self.product_id and r.lot_id.id not in used_lots.ids)
+            work_stock_move_lines_ids = production_id.stock_move_lines_ids.\
+                sorted(lambda r: "%s-%s" % (r.product_id.id, r.lot_id.id)). \
+                filtered(lambda r: r.product_id == self.product_id)
+            if stock_move_lines_ids:
+                lot_id = stock_move_lines_ids[0].lot_id
+            else:
+                return 0.0
+        return super(StockMove, self)._update_reserved_quantity(need, available_quantity, location_id, lot_id=lot_id, package_id=package_id, owner_id=owner_id, strict=strict)
 
     def _prepare_move_line_vals(self, quantity=None, reserved_quant=None):
         for record in self:
@@ -39,7 +56,7 @@ class StockMove(models.Model):
                 reserved_availability = {move: move.reserved_availability for move in move_raw_ids}
                 used_lots = move_raw_ids.mapped('move_line_ids').mapped('lot_id')
                 _logger.info(
-                    "RESERVATION %s:%s:%s:%s" %
+                    "RESERVATION-PREPARE %s:%s:%s:%s" %
                     (record.product_id.display_name, move_raw_ids, reserved_availability, used_lots))
                 if record.id in move_raw_ids.ids and production_id.stock_move_lines_ids:
                     for line in production_id.stock_move_lines_ids. \
@@ -70,7 +87,7 @@ class StockMove(models.Model):
                             quantity = available_quantity
                         elif missing_reserved_quantity < available_quantity:
                             quantity = missing_reserved_quantity
-                        _logger.info("%s:qty=%s:missing_reserved_quantity=%s:available_quantity=%s" %
+                        _logger.info("ADDED %s:qty=%s:missing_reserved_quantity=%s:available_quantity=%s" %
                                      (record.product_id.display_name, quantity, missing_reserved_quantity,
                                       available_quantity))
                         if reserved_quant is None:
@@ -88,12 +105,14 @@ class StockMove(models.Model):
             if move.raw_material_production_id:
                 production_id = move.raw_material_production_id
                 move_raw_ids = production_id.move_raw_ids.filtered(lambda r: r.product_id == move.product_id)
+                # available_stock_move_lines_ids = production_id.stock_move_lines_ids.filtered(lambda r: r.product_id == move.product_id)
+                # for lot_id, lines in groupby(available_stock_move_lines_ids.sorted(lambda r: r.lot_id.id), lambda r: r.lot_id):
                 _logger.info(
-                    "TRY ASSIGN %s:%s:%s:%s:%s-%s" % (
+                    "TRY ASSIGN %s:%s:%s:%s:%s-%s::%s:%s" % (
                         move.product_id.display_name, production_id.stock_move_lines_ids. \
                             filtered(lambda r: r.product_id == move.product_id and r.state == 'done'),
                         move_raw_ids, move, manufacture_route.id,
-                        move.product_id.product_tmpl_id.mapped('route_ids').ids))
+                        move.product_id.product_tmpl_id.mapped('route_ids').ids, move.product_uom_qty - move.reserved_availability, move.state))
                 # and manufacture_route.id not in record.product_id.product_tmpl_id.mapped('route_ids').ids \
 
                 if move.id in move_raw_ids.ids \
@@ -101,14 +120,14 @@ class StockMove(models.Model):
                         and not production_id.stock_move_lines_ids. \
                         filtered(lambda r: r.product_id == move.product_id and r.state == 'done') \
                         and move._context.get('force_pass'):
-                        _logger.info("NOT ASSIGN %s:%s:%s:%s-%s" % (move.product_id.display_name,
-                                                                    production_id.stock_move_lines_ids.filtered(
-                                                                        lambda r: r.product_id == move.product_id),
-                                                                    move,
-                                                                    manufacture_route.id,
-                                                                    move.product_id.product_tmpl_id.mapped(
-                                                                        'route_ids').ids))
-                        continue
+                    _logger.info("NOT ASSIGN %s:%s:%s:%s-%s" % (move.product_id.display_name,
+                                                                production_id.stock_move_lines_ids.filtered(
+                                                                    lambda r: r.product_id == move.product_id),
+                                                                move,
+                                                                manufacture_route.id,
+                                                                move.product_id.product_tmpl_id.mapped(
+                                                                    'route_ids').ids))
+                    continue
 
                 if move.id in move_raw_ids.ids \
                         and production_id.stock_move_lines_ids \

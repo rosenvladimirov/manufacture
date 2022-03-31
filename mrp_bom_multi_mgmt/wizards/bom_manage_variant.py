@@ -47,13 +47,14 @@ class BomManageVariant(models.TransientModel):
         for value in static_ids.filtered(lambda r: r.value_id):
             values += value.value_id
         for value in static_ids.filtered(lambda r: r.system_all):
-            values += product.attribute_line_ids.filtered(lambda r: r.attribute_id == value.attribute_id).mapped('value_ids')
+            values += product.attribute_line_ids.filtered(lambda r: r.attribute_id == value.attribute_id).mapped(
+                'value_ids')
 
         if value_x:
             values += value_x
         if value_y:
             values += value_y
-        _logger.info("VALUES %s" % values)
+        # _logger.info("VALUES %s" % values)
         return product.product_variant_ids.filtered(
             lambda x: len(list(set(values.ids).intersection(x.attribute_value_ids.ids))) > 0
         )[:1]
@@ -75,7 +76,7 @@ class BomManageVariant(models.TransientModel):
 
             # _logger.info("VALUES %s" % template.attribute_line_ids)
             if template.attribute_line_ids:
-                record.roduct_attribute_ids = [(6, False, [])]
+                record.product_attribute_ids = [(6, False, [])]
                 values_ids = []
 
                 for val in template.attribute_line_ids:
@@ -86,7 +87,7 @@ class BomManageVariant(models.TransientModel):
                         'type_attribute': val.type_attribute,
                         'possible_value_ids': attribute.value_ids.sorted(),
                     }))
-                _logger.info("VALUES COMPONENT %s" % values_ids)
+                # _logger.info("VALUES COMPONENT %s" % values_ids)
                 record.product_attribute_ids = values_ids
             else:
                 record.product_attribute_ids = False
@@ -131,7 +132,7 @@ class BomManageVariant(models.TransientModel):
                         'type_attribute': val.type_attribute,
                         'possible_value_ids': attribute.value_ids.sorted(),
                     }))
-                _logger.info("VALUES %s" % values_ids)
+                # _logger.info("VALUES %s" % values_ids)
                 record.mrp_product_attribute_ids = values_ids
             else:
                 record.mrp_product_attribute_ids = False
@@ -155,7 +156,7 @@ class BomManageVariant(models.TransientModel):
         special_value = self.env.ref('mrp_bom_multi_mgmt.special_for_use_value')
         type_attribute = set(mrp_product_attribute_ids.mapped('type_attribute'))
         num_attrs = len([r for r in type_attribute if r in ['row', 'col']])
-        _logger.info("NUMS %s:%s" % (num_attrs, [x.value_id for x in set(mrp_product_attribute_ids)]))
+        # _logger.info("NUMS %s:%s" % (num_attrs, [x.value_id for x in set(mrp_product_attribute_ids)]))
         if not template or num_attrs not in [1, 2]:
             return
 
@@ -185,13 +186,13 @@ class BomManageVariant(models.TransientModel):
             row_values_ids = row.mapped('possible_value_ids')
         row = row.mapped('possible_value_ids')
 
-        _logger.info('ROW:COL %s(%s):%s(%s)' % (row, row_values_ids, col, col_values_ids))
+        # _logger.info('ROW:COL %s(%s):%s(%s)' % (row, row_values_ids, col, col_values_ids))
         line_x = col
         line_y = False if num_attrs == 1 else row
         lines = []
         for value_x in line_x:
             for value_y in line_y and line_y or [False]:
-                _logger.info("SERVE col:row %s in %s:%s in %s" % (value_x, col_values_ids, value_y, row_values_ids))
+                # _logger.info("SERVE col:row %s in %s:%s in %s" % (value_x, col_values_ids, value_y, row_values_ids))
                 product = self._get_product_variant(template, self.mrp_product_attribute_ids, value_x, value_y)
                 if not product:
                     continue
@@ -210,7 +211,7 @@ class BomManageVariant(models.TransientModel):
 
                 if value_x_put == special_value == value_y_put:
                     continue
-                _logger.info("USED col:row %s:%s" % (value_x, value_y))
+                # _logger.info("USED col:row %s:%s" % (value_x, value_y))
                 lines.append((0, 0, self._get_order_line_values(value_x_put, value_y_put)))
         self.show_mrp_attributes = len(lines) == 0
         return lines
@@ -231,10 +232,29 @@ class BomManageVariant(models.TransientModel):
             'product_uom_qty': qty,
         }
 
+    @api.model
+    def _post_update_transfer(self, total_bom_line_ids):
+        pass
+
+    @api.model
+    def _get_line_value(self, variant, product_uom_qty, operation_id, attribute_value_ids):
+        res = {
+            'product_id': variant.id,
+            'product_qty': product_uom_qty,
+            'product_uom_id': variant.uom_id.id,
+            'operation_id': operation_id.id,
+        }
+        if attribute_value_ids:
+            res.update({
+                'attribute_value_ids': [(6, False, attribute_value_ids)],
+            })
+        return res
+
     @api.multi
     def button_transfer_to_bom(self):
         for record in self:
             values = self.env['product.attribute.value']
+            total_bom_line_ids = record.bom_id.bom_line_ids
             # use first by component
             for value in record.product_attribute_ids.filtered(lambda r: not r.system_all):
                 values += value.value_id
@@ -242,9 +262,9 @@ class BomManageVariant(models.TransientModel):
                 values += value.attribute_id.mapped('value_ids')
             components = record.product_tmpl_id.product_variant_ids. \
                 filtered(lambda x: not (values - x.attribute_value_ids))
-            _logger.info("START with %s:%s:%s" % (components,
-                                                  len(record.product_attribute_ids.mapped('value_id')),
-                                                  len(record.product_attribute_ids)))
+            # _logger.info("START with %s:%s:%s" % (components,
+            #                                       len(record.product_attribute_ids.mapped('value_id')),
+            #                                       len(record.product_attribute_ids)))
             # use for single component
             if not components \
                     and len(record.product_attribute_ids.mapped('value_id')) == len(record.product_attribute_ids):
@@ -252,8 +272,8 @@ class BomManageVariant(models.TransientModel):
                 for product in record.product_tmpl_id.product_variant_ids:
                     if not product.attribute_value_ids - active_values:
                         components |= product
-                    _logger.info("PUT NEW COMPONENT %s-%s=%s" % (
-                    product.attribute_value_ids, active_values, product.attribute_value_ids - active_values))
+                    # _logger.info("PUT NEW COMPONENT %s-%s=%s" % (
+                    # product.attribute_value_ids, active_values, product.attribute_value_ids - active_values))
             count_components = len(components)
             # mrp_product_attribute_ids = record.mrp_product_attribute_ids
             mrp_value_ids = record.mrp_product_tmpl_id.mapped('product_variant_ids').mapped('attribute_value_ids')
@@ -261,13 +281,14 @@ class BomManageVariant(models.TransientModel):
             product_uom_qty = record.product_uom_qty
             special_value = self.env.ref('mrp_bom_multi_mgmt.special_for_use_value')
             for variant in components:
-                _logger.info(
-                    "VARIANT %s" % variant)
+                # _logger.info(
+                #     "VARIANT %s" % variant)
                 for line in record.variant_line_ids:
                     if line.product_uom_qty != 0.0:
                         mixed = self.env['product.attribute.value']
                         for additional in record.mrp_product_attribute_ids:
-                            if additional.attribute_id.id not in (line.value_x.attribute_id + line.value_y.attribute_id).ids:
+                            if additional.attribute_id.id not in (
+                                    line.value_x.attribute_id + line.value_y.attribute_id).ids:
                                 mixed |= additional.value_id
                         value_x = line.value_x
                         if value_x == special_value:
@@ -275,14 +296,14 @@ class BomManageVariant(models.TransientModel):
                         value_y = line.value_y
                         if value_y == special_value:
                             value_y = self.env['product.attribute.value']
-                        record.bom_id.bom_line_ids += self.env['mrp.bom.line'].new({
-                            'product_id': variant.id,
-                            'product_qty': line.product_uom_qty,
-                            'product_uom_id': variant.uom_id.id,
-                            'operation_id': record.operation_id.id,
-                            'attribute_value_ids':
-                                [(6, False, (value_x+value_y+mixed).ids)],
-                        })
+                        bom_line_ids = self.env['mrp.bom.line'].new(self._get_line_value(
+                            variant,
+                            line.product_uom_qty,
+                            record.operation_id,
+                            (value_x + value_y + mixed).ids,
+                        ))
+                        # total_bom_line_ids += bom_line_ids
+                        record.bom_id.bom_line_ids += bom_line_ids
                 # additional = record.mrp_product_attribute_ids.filtered(lambda r: not r.system_all).mapped('value_id')
                 # if record.variant_line_ids.filtered(lambda r: r.product_uom_qty == 0.0) \
                 #         and additional:
@@ -297,44 +318,66 @@ class BomManageVariant(models.TransientModel):
                 additional = record.mrp_product_attribute_ids.filtered(lambda r: not r.system_all).mapped('value_id')
                 variant_line = record.variant_line_ids.filtered(lambda r: r.value_x and r.value_y)
                 product_value_ids = variant.attribute_value_ids
-                _logger.info("LAST CHECK: COMPONENT -> %s: PRODUCT -> CHECKED ATTRIBUTE %s: ALL ATTRIBUTES %s" %
-                             (product_value_ids, variant_line, additional))
+                # _logger.info("LAST CHECK: COMPONENT -> %s: PRODUCT -> CHECKED ATTRIBUTE %s: ALL ATTRIBUTES %s" %
+                #              (product_value_ids, variant_line, additional))
                 if not variant_line and not additional:
                     # !!!! try to merge attributes !!!!
                     if any(x in mrp_value_ids.ids for x in product_value_ids.ids):
                         mixed = product_value_ids & mrp_value_ids
-                        _logger.info("USE DIRECT TRANSFER %s" % mixed)
+                        # _logger.info("USE DIRECT TRANSFER %s" % mixed)
                         if mixed:
-                            _logger.info("TRY TO MERGE %s" % mixed)
-                            record.bom_id.bom_line_ids += self.env['mrp.bom.line'].new({
-                                'product_id': variant.id,
-                                'product_qty': record.product_uom_qty,
-                                'product_uom_id': variant.uom_id.id,
-                                'operation_id': record.operation_id.id,
-                                'attribute_value_ids': [(6, False, mixed.ids)],
-                            })
+                            # _logger.info("TRY TO MERGE %s" % mixed)
+                            # {
+                            #     'product_id': variant.id,
+                            #     'product_qty': record.product_uom_qty,
+                            #     'product_uom_id': variant.uom_id.id,
+                            #     'operation_id': record.operation_id.id,
+                            #     'attribute_value_ids': [(6, False, mixed.ids)],
+                            # }
+                            bom_line_ids = self.env['mrp.bom.line'].new(self._get_line_value(
+                                variant,
+                                record.product_uom_qty,
+                                record.operation_id,
+                                mixed.ids))
+                            # total_bom_line_ids += bom_line_ids
+                            record.bom_id.bom_line_ids += bom_line_ids
                     else:
-                        _logger.info("PARCE %s-%s=%s" % (product_value_ids, mrp_value_ids, product_value_ids-mrp_value_ids))
+                        # _logger.info("PARCE %s-%s=%s" % (product_value_ids, mrp_value_ids, product_value_ids-mrp_value_ids))
                         if len(product_value_ids.ids) > 0 \
                                 and len(mrp_value_ids.ids) > 0 \
                                 and product_value_ids - mrp_value_ids \
                                 and product_value_ids != product_value_ids - mrp_value_ids:
                             continue
-                        record.bom_id.bom_line_ids += self.env['mrp.bom.line'].new({
-                            'product_id': variant.id,
-                            'product_qty': product_uom_qty,
-                            'product_uom_id': variant.uom_id.id,
-                            'operation_id': record.operation_id.id,
-                        })
+                        # {
+                        #     'product_id': variant.id,
+                        #     'product_qty': product_uom_qty,
+                        #     'product_uom_id': variant.uom_id.id,
+                        #     'operation_id': record.operation_id.id,
+                        # }
+                        bom_line_ids = self.env['mrp.bom.line'].new(self._get_line_value(
+                            variant,
+                            product_uom_qty,
+                            record.operation_id,
+                            False))
+                        # total_bom_line_ids += bom_line_ids
+                        record.bom_id.bom_line_ids += bom_line_ids
                 if not variant_line and additional:
-                    record.bom_id.bom_line_ids += self.env['mrp.bom.line'].new({
-                        'product_id': variant.id,
-                        'product_qty': product_uom_qty,
-                        'product_uom_id': variant.uom_id.id,
-                        'operation_id': record.operation_id.id,
-                        'attribute_value_ids': [(6, False, additional.ids)],
-                    })
+                    # {
+                    #     'product_id': variant.id,
+                    #     'product_qty': product_uom_qty,
+                    #     'product_uom_id': variant.uom_id.id,
+                    #     'operation_id': record.operation_id.id,
+                    #     'attribute_value_ids': [(6, False, additional.ids)],
+                    # }
+                    bom_line_ids = self.env['mrp.bom.line'].new(self._get_line_value(
+                            variant,
+                            product_uom_qty,
+                            record.operation_id,
+                            additional.ids))
+                    # total_bom_line_ids += bom_line_ids
+                    record.bom_id.bom_line_ids += bom_line_ids
             # _logger.info('COMPONENT %s:%s:%s' % (component, atributes, exluse))
+            record._post_update_transfer(record.bom_id.bom_line_ids - total_bom_line_ids)
         return {'type': 'ir.actions.act_window_close'}
 
 

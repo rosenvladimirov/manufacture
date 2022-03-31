@@ -49,7 +49,7 @@ class MrpProduction(models.Model):
              "* Only current MO. Use normal to create only current manufacture order.\n"
              "* All Sub level. Create all Sub level manufacture order.\n")
     sub_production_toggle = fields.Boolean('Toggle sub production', compute='_compute_sub_production')
-    progress = fields.Float(string='How many produced')
+    progress = fields.Float(string='How many produced', copy=False)
 
     @api.depends('acc_move_line_ids', 'state')
     def _compute_has_account_move(self):
@@ -419,3 +419,4 @@ class MrpProduction(models.Model):
 
 mrpproduction._generate_moves = MrpProduction._generate_moves
 mrpproduction._update_raw_move = MrpProduction._update_raw_move
+

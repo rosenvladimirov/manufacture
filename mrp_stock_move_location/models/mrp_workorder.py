@@ -15,38 +15,46 @@ class MrpWorkorder(models.Model):
         super(MrpWorkorder, self)._generate_lot_ids()
         # _logger.info("_generate_lot_ids %s:%s" % (self.production_id.stock_move_lines_ids,
         #                                           self.move_raw_ids.mapped('move_line_ids')))
-        if len(self.production_id.stock_move_lines_ids.ids) > 0 and len(self.move_raw_ids.ids) > 0:
+        if len(self.active_move_line_ids.ids) > 0 \
+                and len(self.production_id.stock_move_lines_ids.ids) > 0 \
+                and len(self.production_id.move_raw_ids.ids) > 0:
             product_qty = {}
             stock_move_lines_ids = self.production_id.stock_move_lines_ids.mapped('product_id').ids
             active_line_unlink_ids = self.env['stock.move.line']
-            used_special_qty_ids = self.move_raw_ids
-            for line in used_special_qty_ids.mapped('move_line_ids').\
-                    filtered(lambda r: r.lot_id and r.lot_produced_id and r.product_id.id in stock_move_lines_ids):
+            used_special_qty_ids = self.production_id.move_raw_ids
+            for line in used_special_qty_ids.mapped('move_line_ids').sorted(lambda r: "%s-%s" % (r.product_id.id, r.lot_id and r.lot_id.id or 0)).\
+                    filtered(lambda r: r.lot_id and r.product_id.id in stock_move_lines_ids and (r.done_wo or r.product_qty > 0.0)):
                 if not product_qty.get(line.product_id):
                     product_qty[line.product_id] = {}
                 if not product_qty[line.product_id].get(line.lot_id):
-                    product_qty[line.product_id][line.lot_id] = (0.0, 0.0, False)
+                    product_qty[line.product_id][line.lot_id] = (0.0, 0.0, False, False)
                 product_qty[line.product_id][line.lot_id] = (
                     product_qty[line.product_id][line.lot_id][0] + line.product_qty,
                     product_qty[line.product_id][line.lot_id][1] + line.qty_done,
-                    line.move_id,
+                    line,
                 )
-            # _logger.info("MOVES %s" % product_qty)
+            # _logger.info("MOVES_LOTS %s" % product_qty)
             for product_id, lot_ids in product_qty.items():
                 qty_to_use = 0.0
-                for lot_id, line in lot_ids.items():
+                for lot_id, line in dict(sorted(lot_ids.items(), key=lambda item: item[0].name)).items():
+                    _logger.info("PRODUCT-ALL-LOT %s:%s" % (product_id.display_name, lot_id and lot_id.name or 'None'))
+
                     if not lot_id:
+                        for line_for_check in line[2]:
+                            if line_for_check.product_id.tracking != 'none':
+                                active_line_unlink_ids |= line_for_check
                         continue
                     active_line_not_lot_ids = self.active_move_line_ids. \
                         filtered(lambda r: r.product_id == product_id and not r.lot_id)
                     active_line_lot_ids = self.active_move_line_ids. \
                         filtered(lambda r: r.product_id == product_id and r.lot_id == lot_id and r.qty_done != 0.0)
-                    move_id = line[2]
+                    move_id = line[2].move_id
                     qty_done = (move_id.unit_factor * self.qty_producing) - qty_to_use
                     qty_rest = line[0] - line[1]
-                    qty_to_use += qty_rest > qty_done and qty_done or qty_rest
-                    _logger.info("PRODUCT-LOT %s:%s(%s=%s)" % (product_id.display_name, lot_id.name, qty_rest, qty_to_use))
-                    if qty_rest > 0:
+                    if qty_rest > 0.0:
+                        qty_to_use += qty_rest > qty_done and qty_done or qty_rest
+                    _logger.info("PRODUCT-LOT %s:%s(%s=%s=%s<%s)" % (product_id.display_name, lot_id.name, qty_rest, move_id.unit_factor * self.qty_producing, qty_to_use, qty_done))
+                    if qty_rest > 0 and qty_done > 0.0:
                         if self.use_bins:
                             if not self.split_lot_ids.\
                                     filtered(lambda r: r.product_id == move_id.product_id and r.lot_id == lot_id):
@@ -84,6 +92,8 @@ class MrpWorkorder(models.Model):
                             })
                     else:
                         active_line_unlink_ids |= active_line_lot_ids
+            active_line_unlink_ids |= self.active_move_line_ids.\
+                filtered(lambda r: r.product_id.tracking != 'none' and not r.lot_id)
             for line in active_line_unlink_ids:
                 line.unlink()
 

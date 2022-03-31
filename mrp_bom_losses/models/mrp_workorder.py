@@ -63,9 +63,10 @@ class MrpWorkorder(models.Model):
             used_special_qty_ids = production_id.move_raw_ids. \
                 filtered(lambda r: r.product_id == line.product_id)
             special_qty = used_special_qty = 0.0
-            for line in used_special_qty_ids.mapped('move_line_ids').filtered(lambda r: r.lot_id == line.lot_id):
-                special_qty += line.product_qty
-                used_special_qty += line.qty_done
+            for used_line in used_special_qty_ids.mapped('move_line_ids').\
+                    filtered(lambda r: r.lot_id == line.lot_id and r.lot_produced_id):
+                special_qty += used_line.product_qty
+                used_special_qty += used_line.qty_done
             if special_qty != 0.0:
                 line.special_qty = abs(special_qty)
                 line.used_special_qty = abs(used_special_qty)

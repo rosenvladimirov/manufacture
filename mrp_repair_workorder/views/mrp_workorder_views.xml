@@ -32,7 +32,7 @@
                 <page string="Notes">
                     <group>
                         <field name="internal_notes_templates" context="{'default_position': 'narration', 'use': True}"
-                               domain="[('position', '=', 'narration')]"/>
+                               domain="[('position', '=', 'document')]"/>
                     </group>
                     <field name="internal_notes" placeholder="Add internal notes..."/>
                 </page>

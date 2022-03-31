@@ -118,7 +118,8 @@ class StockMoveLine(models.Model):
         help='Used quantity from other move in MRP work order.',
     )
     progress = fields.Float(
-        string='How many used'
+        string='How many used',
+        copy=False,
     )
 
     @api.onchange('lot_id')

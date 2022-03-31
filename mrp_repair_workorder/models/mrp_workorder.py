@@ -6,6 +6,9 @@ import re
 from odoo import api, fields, models, _
 from odoo.exceptions import UserError
 
+import logging
+_logger = logging.getLogger(__name__)
+
 
 class MrpWorkorder(models.Model):
     _inherit = 'mrp.workorder'
@@ -29,15 +32,33 @@ class MrpWorkorder(models.Model):
             record._toggle_mark_repair()
 
     @api.onchange('internal_notes_templates')
-    @api.multi
     def _onchange_internal_notes_templates(self):
-        for record in self:
-            if self._context.get('internal_notes_templates'):
-                record.update({
-                    'internal_notes_templates': self._context['internal_notes_templates']
-                })
-            if record.internal_notes_templates and record.internal_notes_templates.use:
-                record.internal_notes = re.sub(re.compile('<.*?>'), '', record.internal_notes_templates.text)
+        # _logger.info("TEST %s(%s)" % (self.internal_notes_templates, self._context))
+        if self._context.get('internal_notes_templates'):
+            self.update({
+                'internal_notes_templates': self._context['internal_notes_templates']
+            })
+        if self.internal_notes_templates and self.internal_notes_templates.use:
+            text = re.sub(re.compile('<.*?>'), '', self.internal_notes_templates.text)
+            self.internal_notes = "%s %s" % (self.internal_notes, text + "\n")
+        # _logger.info("TEST %s(%s)" % (self.internal_notes_templates, self._context))
+
+    def on_barcode_scanned(self, barcode):
+        picking_type_id = self.production_id.picking_type_id
+        parsed_result = picking_type_id.barcode_nomenclature_id.parse_barcode(barcode)
+        # _logger.info("PARCE RESULT %s" % parsed_result)
+
+        if parsed_result['type'] in ['document']:
+            code = parsed_result['code']
+            template = self.env['base.comment.template'].search([('code', '=ilike', code[3:])])
+            # _logger.info("TEMPLATE %s(%s)" % (template, code))
+            if template and self.internal_notes_templates == template:
+                self._onchange_internal_notes_templates()
+                return
+            elif template and self.internal_notes_templates != template:
+                self.internal_notes_templates = template
+                return
+        return super(MrpWorkorder, self).on_barcode_scanned(barcode)
 
     def _repair_values(self, line):
         return {
