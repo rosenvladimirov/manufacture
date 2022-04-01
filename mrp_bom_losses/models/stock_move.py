@@ -23,6 +23,14 @@ class StockMove(models.Model):
                 for operation in move.raw_material_production_id.bom_id.mapped("bom_line_ids"):
                     move.operation_ids |= operation.operation_id
 
+    @api.multi
+    def _get_accounting_data_for_valuation(self):
+        journal_id, acc_src, acc_dest, acc_valuation = super(StockMove, self)._get_accounting_data_for_valuation()
+        for record in self:
+            if record.product_id.own_mrp_component and record.location_dest_id.val_own_in_account_id:
+                acc_dest = record.location_dest_id.val_own_in_account_id.id
+        return journal_id, acc_src, acc_dest, acc_valuation
+
     @api.model
     def _prepare_account_move_line(self, qty, cost, credit_account_id, debit_account_id):
         res = super(StockMove, self)._prepare_account_move_line(qty, cost, credit_account_id, debit_account_id)

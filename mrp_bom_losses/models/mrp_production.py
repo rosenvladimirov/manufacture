@@ -133,14 +133,20 @@ class MrpProduction(models.Model):
             planned_cost = False
             product_qty = sum(move.quantity_done for move in production.move_finished_ids)
 
-            if sum(move.quantity_done for move in production.move_raw_ids) == 0:
+            if sum(move.quantity_done for move in production.move_raw_ids) == 0 \
+                    or production.state not in ['confirmed', 'done', 'cancel']:
                 product_qty = production.product_qty
                 planned_cost = True
-
+            _logger.info("CALCULATEE PRODUCTION %s" % planned_cost)
             if planned_cost:
                 for move in production.move_raw_ids:
                     if move.product_id.type in ('product', 'consu'):
                         coef = 1
+                        qty = move.product_id.qty_at_date
+                        if qty != 0:
+                            price_unit = move.product_id.stock_value / qty
+                        else:
+                            price_unit = 0.0
                         if move.bom_line_id:
                             coef = 1 + move.bom_line_id.loss / 100
                         qty = move.product_qty * coef
@@ -152,13 +158,17 @@ class MrpProduction(models.Model):
                         operation_products += [x.material_product_id for x in operations]
                         time_cycle_manual = [x.time_cycle_manual for x in operations if x.time_cycle == 'manual']
                         if move.product_id in operation_products and time_cycle_manual:
-                            amount += move.price_unit * qty * mean(time_cycle_manual)
+                            amount += price_unit * qty * mean(time_cycle_manual)
                             if move.product_id.product_tmpl_id.own_mrp_component:
-                                own_amount += move.price_unit * qty * mean(time_cycle_manual)
+                                own_amount += price_unit * qty * mean(time_cycle_manual)
                         else:
-                            amount += move.price_unit * qty
+                            _logger.info(
+                                "PRODUCT %s(%s)" % (move.product_id.display_name, price_unit))
                             if move.product_id.product_tmpl_id.own_mrp_component:
-                                own_amount += move.price_unit * qty
+                                _logger.info("OWN %s(%s)" % (move.product_id.display_name, price_unit))
+                                own_amount += price_unit * qty
+                            else:
+                                amount += price_unit * qty
                 product_qty = production.product_qty
             else:
                 info = []
@@ -210,9 +220,10 @@ class MrpProduction(models.Model):
                                 _compute_quantity(qty, move_line.product_id.uom_id)
                             # qty = move.product_uom._compute_quantity(qty, move.product_id.uom_id)
                             amount_line = production.company_id.currency_id.round(abs(price_unit) * valued_quantity)
-                            amount += amount_line
                             if move_line.product_id.product_tmpl_id.own_mrp_component:
                                 own_amount += amount_line
+                            else:
+                                amount += amount_line
                             info.append(_("Product: %s\t%s*%s\t%s\t%s") % (
                             move.product_id.display_name, valued_quantity, abs(price_unit), amount_line, amount))
                             _logger.info("AMOUNT %s(%s)-%s: \n(%s*%s, %s) = %s" % (
@@ -238,7 +249,7 @@ class MrpProduction(models.Model):
                 product.price_unit = production.calculate_price
                 product.value = production.amount
                 product.product_price_update_before_done()
-                _logger.info("UNIT PRICE %s(%s)" % (product.price_unit, production.calculate_price))
+                _logger.info("UNIT PRICE %s(%s:%s)" % (product.price_unit, production.calculate_price, production.own_calculate_price))
         return super(MrpProduction, self)._cal_price(consumed_moves)
 
     @api.multi
