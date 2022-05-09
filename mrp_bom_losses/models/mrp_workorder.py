@@ -59,7 +59,7 @@ class MrpWorkorder(models.Model):
     def _generate_lot_ids(self):
         super(MrpWorkorder, self)._generate_lot_ids()
         for line in self.active_move_line_ids:
-            production_id = line.workorder_id.production_id
+            production_id = self.production_id
             used_special_qty_ids = production_id.move_raw_ids. \
                 filtered(lambda r: r.product_id == line.product_id)
             special_qty = used_special_qty = 0.0

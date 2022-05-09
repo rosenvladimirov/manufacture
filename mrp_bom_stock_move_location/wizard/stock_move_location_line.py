@@ -65,6 +65,10 @@ class BOMStockMoveLocationWizardLine(models.TransientModel):
         comodel_name='stock.production.lot',
         domain="[('product_id','=',product_id)]"
     )
+    exclude_product_uom_qty = fields.Float(
+        string="Exclude Quantity to move",
+        digits=dp.get_precision('Product Unit of Measure'),
+    )
     product_uom_qty = fields.Float(
         string="Quantity to move",
         digits=dp.get_precision('Product Unit of Measure'),
@@ -72,6 +76,11 @@ class BOMStockMoveLocationWizardLine(models.TransientModel):
     max_quantity = fields.Float(
         string="Max quantity to move",
         digits=dp.get_precision('Product Unit of Measure'),
+    )
+    real_product_uom_qty = fields.Float(
+        string="Real Quantity to move",
+        digits=dp.get_precision('Product Unit of Measure'),
+        compute="_compute_real_product_uom_qty",
     )
     raw_material_production_id = fields.Many2one(
         string="Production",
@@ -142,6 +151,12 @@ class BOMStockMoveLocationWizardLine(models.TransientModel):
             quants = self.env['stock.quant'].search(search_args)
             record.lot_ids = [(6, 0, quants.mapped('lot_id').ids)]
 
+    @api.multi
+    @api.depends('product_uom_qty', 'exclude_product_uom_qty')
+    def _compute_real_product_uom_qty(self):
+        for record in self:
+            record.real_product_uom_qty = record.product_uom_qty - record.exclude_product_uom_qty
+
     @api.onchange('product_id', 'lot_id', 'package_id')
     def onchange_product_id(self):
         if self.move_location_wizard_id.work_with_reservation:
@@ -160,6 +175,20 @@ class BOMStockMoveLocationWizardLine(models.TransientModel):
             res = self.env['stock.quant'].read_group(search_args, ['quantity'], [])
             max_quantity = res[0]['quantity']
             self.max_quantity = max_quantity
+
+            search_exclude_args = [
+                ('location_id', '=', wiz.destination_location_id.id),
+                ('product_id', '=', self.product_id.id),
+            ]
+            if self.lot_id:
+                search_exclude_args.append(('lot_id', '=', self.lot_id.id))
+            else:
+                search_exclude_args.append(('lot_id', '=', False))
+            if self.package_id:
+                search_exclude_args.append(('package_id', '=', self.package_id.id))
+            res = self.env['stock.quant'].read_group(search_exclude_args, ['quantity'], [])
+            exclude_product_uom_qty = res[0]['quantity']
+            self.exclude_product_uom_qty = exclude_product_uom_qty
             self.location_id = wiz.origin_location_id
             self.location_dest_id = wiz.destination_location_id
             self.owner_id = wiz.owner_id
@@ -191,7 +220,7 @@ class BOMStockMoveLocationWizardLine(models.TransientModel):
     @api.multi
     def _get_move_line_values(self, picking, move):
         self.ensure_one()
-        qty_todo, qty_done = self._get_available_quantity()
+        qty_todo, qty_done, exclude_product_uom_qty = self._get_available_quantity()
         return {
             "product_id": self.product_id.id,
             "lot_id": self.lot_id.id,
@@ -204,6 +233,7 @@ class BOMStockMoveLocationWizardLine(models.TransientModel):
             "product_uom_id": self.product_uom.id,
             "picking_id": picking.id,
             "move_id": move.id,
+            "exclude_product_uom_qty": exclude_product_uom_qty,
         }
 
     def _get_available_quantity(self):
@@ -212,10 +242,10 @@ class BOMStockMoveLocationWizardLine(models.TransientModel):
         more than exists."""
         self.ensure_one()
         if not self.product_id:
-            return 0
+            return 0, 0, 0
         if self.env.context.get("planned"):
             # for planned transfer we don't care about the amounts at all
-            return self.product_uom_qty, 0
+            return self.product_uom_qty, self.real_product_uom_qty, 0
         search_args = [
             ('location_id', '=', self.location_id.id),
             ('product_id', '=', self.product_id.id),
@@ -226,16 +256,28 @@ class BOMStockMoveLocationWizardLine(models.TransientModel):
             search_args.append(('lot_id', '=', False))
         res = self.env['stock.quant'].read_group(search_args, ['quantity'], [])
         available_qty = res[0]['quantity']
+
+        search_args = [
+            ('location_id', '=', self.location_dest_id.id),
+            ('product_id', '=', self.product_id.id),
+        ]
+        if self.lot_id:
+            search_args.append(('lot_id', '=', self.lot_id.id))
+        else:
+            search_args.append(('lot_id', '=', False))
+        res = self.env['stock.quant'].read_group(search_args, ['quantity'], [])
+        available_dest_qty = res[0]['quantity']
+
         if not available_qty:
             # if it is immediate transfer and product doesn't exist in that
             # location -> make the transfer of 0.
-            return 0, 0
+            return 0, 0, 0
         rounding = self.product_uom.rounding
         available_qty_lt_move_qty = self._compare(
-            available_qty, self.product_uom_qty, rounding) == -1
+            available_qty, self.real_product_uom_qty, rounding) == -1
         if available_qty_lt_move_qty:
-            return available_qty, self.product_uom_qty
-        return 0, self.product_uom_qty
+            return available_qty, self.real_product_uom_qty, available_dest_qty
+        return 0, self.real_product_uom_qty, available_dest_qty
 
 
 class BOMWizardLine(models.TransientModel):

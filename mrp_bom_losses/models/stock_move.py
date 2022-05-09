@@ -153,6 +153,7 @@ class StockMoveLine(models.Model):
         res = super(StockMoveLine, self).write(vals)
         if 'workorder_id' in vals and 'product_id' in vals:
             for record in self:
+                record._onchange_lot_id()
                 if record.product_id.type == 'consu':
                     record.workorder_id.user_price_unit = record.product_id.standard_price
         return res

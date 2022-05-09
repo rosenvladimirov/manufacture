@@ -12,14 +12,13 @@
     'conflicts': [
         'sale_mrp_link',
         'mrp_production_grouped_by_product',
-        'web_timeline',
     ],
     'depends': [
         'mrp',
-        'mrp_production_grouped_by_product',
         'product_brand',
         'sale',
         'mrp_bom_losses',
+        'web_timeline',
     ],
     'data': [
         'security/ir.model.access.csv',

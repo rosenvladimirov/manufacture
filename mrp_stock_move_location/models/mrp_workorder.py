@@ -15,6 +15,8 @@ class MrpWorkorder(models.Model):
         super(MrpWorkorder, self)._generate_lot_ids()
         # _logger.info("_generate_lot_ids %s:%s" % (self.production_id.stock_move_lines_ids,
         #                                           self.move_raw_ids.mapped('move_line_ids')))
+        if self.use_bins:
+            return
         if len(self.active_move_line_ids.ids) > 0 \
                 and len(self.production_id.stock_move_lines_ids.ids) > 0 \
                 and len(self.production_id.move_raw_ids.ids) > 0:
@@ -99,10 +101,8 @@ class MrpWorkorder(models.Model):
 
     @api.multi
     def button_empty_bins(self):
-        res = super(MrpWorkorder, self).button_empty_bins()
-        self.active_move_line_ids = False
-        # if not self.active_move_line_ids:
-        #     self.active_move_line_ids = self.move_raw_ids.mapped('move_line_ids')
-        self._generate_lot_ids()
-        # self.invalidate_cache(fnames=['active_move_line_ids'])
-        # _logger.info("active_move_line_ids %s" % self.active_move_line_ids)
+        super(MrpWorkorder, self).button_empty_bins()
+        for record in self:
+            if not record.use_bins and len(self.production_id.stock_move_lines_ids.ids) > 0:
+                record.active_move_line_ids = False
+                record._generate_lot_ids()

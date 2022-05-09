@@ -53,6 +53,8 @@
                         <field name="lot_id" domain="[('id', 'in', lot_ids)]" context="{'default_product_id': product_id}"
                              groups="stock.group_production_lot" options="{'no_create': True}"/>
                         <field name="product_uom_qty" force_save="1"/>
+                        <field name="exclude_product_uom_qty" force_save="1"/>
+                        <field name="real_product_uom_qty"/>
                         <field name="lot_ids" invisible="1"/>
                         <field name="custom" invisible="1" />
                         <field name="max_quantity" attrs="{'readonly': [('custom', '!=', True)]}" force_save="1"/>

@@ -18,7 +18,7 @@ class Picking(models.Model):
     @api.multi
     def update_productions(self):
         for record in self:
-            for line in record.move_lines:
+            for line in record.move_line_ids:
                 line.production_ids = [(6, False, record.production_ids.ids)]
 
     @api.multi

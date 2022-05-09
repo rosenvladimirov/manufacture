@@ -160,6 +160,7 @@ class MrpStockMoveLocationWizard(models.TransientModel):
         production = move_line.raw_material_production_id
         source_location = move_line.location_id
         dest_location = move_line.location_dest_id
+        quant = self.env['stock.quant']
 
         if production.routing_id:
             routing = production.routing_id
@@ -170,7 +171,7 @@ class MrpStockMoveLocationWizard(models.TransientModel):
             source_location = routing.location_id
         elif not dest_location:
             dest_location = production.location_src_id
-
+        available_quantity = quant._get_available_quantity(move_line.product_id, move_line.location_dest_id)
         return {
             'sequence': move_line.sequence,
             'name': production.name,
@@ -189,6 +190,7 @@ class MrpStockMoveLocationWizard(models.TransientModel):
             'warehouse_id': source_location.get_warehouse().id,
             'unit_factor': move_line.unit_factor,
             'production_ids': productions and [(6, False, productions.ids)] or False,
+            'exclude_product_uom_qty': available_quantity,
         }
 
     @api.onchange('origin_location_id')
@@ -212,8 +214,6 @@ class MrpStockMoveLocationWizard(models.TransientModel):
                 self.picking_type_id = picking_type_id
         for line in self.stock_move_location_line_ids:
             line.location_id = self.origin_location_id
-            qty_todo, qty_done = line._get_available_quantity()
-            line.max_quantity = qty_todo
         return res
 
     @api.onchange('destination_location_id')
@@ -230,6 +230,9 @@ class MrpStockMoveLocationWizard(models.TransientModel):
             res = {'domain': {'owner_id': []}}
         for line in self.stock_move_location_line_ids:
             line.location_dest_id = self.destination_location_id
+            qty_todo, qty_done, exclude_product_uom_qty = line._get_available_quantity()
+            line.max_quantity = qty_todo
+            line.exclude_product_uom_qty = exclude_product_uom_qty
         return res
 
     @api.onchange('owner_id')

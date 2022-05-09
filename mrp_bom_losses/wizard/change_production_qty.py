@@ -3,6 +3,7 @@
 
 from odoo import api, fields, models, _
 from odoo.exceptions import UserError
+from odoo.tools import float_compare
 
 import logging
 
@@ -17,8 +18,8 @@ class ChangeProductionQty(models.TransientModel):
     @api.multi
     def change_prod_qty(self):
         for wizard in self:
+            production = wizard.mo_id
             if wizard.update_base_new_bom:
-                production = wizard.mo_id
                 if len(production.workorder_ids.ids) > 0:
                     raise UserError(_("You have already processed WO."))
                 if len(production.move_raw_ids.filtered(lambda r: r.state == 'done').ids) > 0:
@@ -39,4 +40,16 @@ class ChangeProductionQty(models.TransientModel):
                     # Check for all draft moves whether they are mto or not
                     production._adjust_procure_method()
                     production.move_raw_ids._action_confirm()
+            if wizard.product_qty != production.product_qty:
+                produced = production.qty_produced
+                rest_production_qty = produced == 0.0 and 1.0 or produced
+                produced = produced == 0.0 and 1.0 or produced
+                production.progress = rest_production_qty / produced * 100
+
+            rest_production_qty = wizard.product_qty - production.qty_produced
+            if float_compare(rest_production_qty, 0.0, precision_digits=production.product_uom_id.rounding) == 0:
+                for wo in production.workorder_ids.\
+                        filtered(lambda r: r.state == 'progress' and r.qty_produced == wizard.product_qty):
+                    for timeline in wo.time_ids:
+                        timeline.write({'date_end': fields.Datetime.now()})
         return super(ChangeProductionQty, self).change_prod_qty()

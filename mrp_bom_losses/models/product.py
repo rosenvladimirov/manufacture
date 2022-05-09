@@ -18,7 +18,7 @@ class Product(models.Model):
     own_value = fields.Float(string='Own Value', compute='_compute_own_value')
     own_standard_price = fields.Float(string='Account Cost', compute='_compute_own_value',
                                       digits=dp.get_precision('Product Price'))
-    own_fifo_move_ids = fields.Many2many(string='stock.move', compute='_compute_own_value')
+    own_fifo_move_ids = fields.Many2many('stock.move', compute='_compute_own_value')
 
     @api.multi
     @api.depends('stock_move_ids.product_qty', 'stock_move_ids.state', 'stock_move_ids.remaining_value',

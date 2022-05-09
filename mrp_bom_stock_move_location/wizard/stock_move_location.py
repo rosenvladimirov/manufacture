@@ -195,6 +195,7 @@ class BOMStockMoveLocationWizard(models.TransientModel):
         return res
 
     def _copy_move_line(self, move_line, source_location, destination_location, company_id):
+        available_quantity = self.env['stock.quant']._get_available_quantity(move_line.product_id, destination_location)
         return {
             'sequence': move_line.sequence,
             'name': move_line.name,
@@ -209,6 +210,7 @@ class BOMStockMoveLocationWizard(models.TransientModel):
             # 'origin': move_line.origin,
             'warehouse_id': source_location.get_warehouse().id,
             'bom_line_id': move_line.bom_line_id.id,
+            'exclude_product_uom_qty': available_quantity,
         }
 
     @api.model
@@ -266,7 +268,7 @@ class BOMStockMoveLocationWizard(models.TransientModel):
             res = {'domain': {'owner_id': []}}
         for line in self.stock_move_location_line_ids:
             line.location_id = self.origin_location_id
-            qty_todo, qty_done = line._get_available_quantity()
+            qty_todo, qty_done, exclude_product_uom_qty = line._get_available_quantity()
             line.max_quantity = qty_todo
         return res
 
@@ -284,6 +286,9 @@ class BOMStockMoveLocationWizard(models.TransientModel):
             res = {'domain': {'owner_id': []}}
         for line in self.stock_move_location_line_ids:
             line.location_dest_id = self.destination_location_id
+            qty_todo, qty_done, exclude_product_uom_qty = line._get_available_quantity()
+            line.max_quantity = qty_todo
+            line.exclude_product_uom_qty = exclude_product_uom_qty
         return res
 
     @api.onchange('owner_id')
@@ -331,7 +336,7 @@ class BOMStockMoveLocationWizard(models.TransientModel):
         location_to_id = self.destination_location_id.id
         product = lines[0].product_id
         product_uom_id = lines[0].product_uom.id
-        qty = sum([x.product_uom_qty for x in lines])
+        qty = sum([x.real_product_uom_qty for x in lines])
         return {
             "name": product.display_name,
             "location_id": location_from_id,
