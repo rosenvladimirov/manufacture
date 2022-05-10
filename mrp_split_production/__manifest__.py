@@ -14,6 +14,7 @@
         'mrp_bom_losses',
         "product",
         'mrp_bom_multi',
+        'mrp_stock_move_location',
         'queue_job',
     ],
     'data': [

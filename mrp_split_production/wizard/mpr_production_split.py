@@ -302,18 +302,24 @@ class MrpSplitProductionWizard(models.TransientModel):
         return {'type': 'ir.actions.act_window_close'}
 
     @api.multi
-    def action_change_location_production(self):
+    @job
+    def server_action_change_location_production(self):
         for record in self:
             for line in record.production_line_ids:
                 line.production_id.location_src_id = line.location_src_id
                 line.production_id.location_dest_id = line.location_dest_id
-            production_ids = record.production_line_ids.mapped('production_id')
-            action_ref = self.env.ref('mrp.mrp_production_action')
-            if not action_ref or not production_ids:
-                return {'type': 'ir.actions.act_window_close'}
-            action = action_ref.read()[0]
-            action['domain'] = [('id', 'in', production_ids.ids)]
-            return action
+        #     production_ids = record.production_line_ids.mapped('production_id')
+        #     action_ref = self.env.ref('mrp.mrp_production_action')
+        #     if not action_ref or not production_ids:
+        #         return {'type': 'ir.actions.act_window_close'}
+        #     action = action_ref.read()[0]
+        #     action['domain'] = [('id', 'in', production_ids.ids)]
+        #     return action
+        # return {'type': 'ir.actions.act_window_close'}
+
+    @api.multi
+    def action_change_location_production(self):
+        self.with_delay().server_action_change_location_production()
         return {'type': 'ir.actions.act_window_close'}
 
     @api.multi
@@ -385,6 +391,7 @@ class MrpSplitProductionWizard(models.TransientModel):
                 production_copy.date_planned_finished = production.date_planned_finished
                 production_copy.date_start = production.date_start
                 production_copy.date_finished = production.date_finished
+                production_copy.stock_move_lines_ids = [(6, False, production.stock_move_lines_ids.ids)]
                 production_copy.origin = "%s:%s" % (production.origin, production.name)
                 production_copy_ids |= production_copy
                 update_qty_wizard = self.env['change.production.qty'].create({
