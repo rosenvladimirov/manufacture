@@ -109,7 +109,8 @@ class MrpStockMoveLocationWizard(models.TransientModel):
 
         if not productions:
             return res
-        res['production_ids'] = [(6, False, productions.ids)]
+        if not self._context.get('move_semi_product'):
+            res['production_ids'] = [(6, False, productions.ids)]
         move_raw_ids = productions.mapped('move_raw_ids')
         if res.get('merge_qty', False) or self.merge_qty:
             move_new_ids = self.env['stock.move']
@@ -141,9 +142,14 @@ class MrpStockMoveLocationWizard(models.TransientModel):
                 move_new_ids |= new_move
             move_raw_ids = move_new_ids
         for move in move_raw_ids:
-            if move.procure_method != 'make_to_order' \
+            # _logger.info("LINE %s(%s)" % (move.procure_method, manufacture_route.id in move.product_id.mapped('route_ids').ids))
+            if not self._context.get('move_semi_product') \
                     and manufacture_route.id not in move.product_id.mapped('route_ids').ids:
                 vals = self._copy_move_line(move, productions=productions)
+                moves.append((0, False, vals))
+            if self._context.get('move_semi_product') \
+                    and manufacture_route.id in move.product_id.mapped('route_ids').ids:
+                vals = self._copy_move_line(move, productions=False)
                 moves.append((0, False, vals))
 
         if moves:
@@ -152,6 +158,10 @@ class MrpStockMoveLocationWizard(models.TransientModel):
                 res['origin_location_id'] = warehouse.lot_stock_id.id
             if not res.get('destination_location_id'):
                 res['destination_location_id'] = productions[0].location_dest_id.id
+            if self._context.get('move_semi_product'):
+                origin_location_id_save = res['origin_location_id']
+                res['origin_location_id'] = res['destination_location_id']
+                res['destination_location_id'] = origin_location_id_save
             res['stock_move_location_line_ids'] = moves
         # _logger.info("RES %s" % res)
         return res
@@ -171,6 +181,10 @@ class MrpStockMoveLocationWizard(models.TransientModel):
             source_location = routing.location_id
         elif not dest_location:
             dest_location = production.location_src_id
+        if self._context.get('move_semi_product'):
+            source_location_save = source_location
+            source_location = dest_location
+            dest_location = source_location_save
         available_quantity = quant._get_available_quantity(move_line.product_id, move_line.location_dest_id)
         return {
             'sequence': move_line.sequence,

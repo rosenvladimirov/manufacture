@@ -91,7 +91,8 @@ class MrpBom(models.Model):
             bom = self._bom_find(product=bom_product, picking_type=picking_type or bom_picking_type,
                                  company_id=self.company_id.id)
             if bom.type == 'phantom' or current_line.type == 'phantom':
-                converted_line_quantity = current_line.product_uom_id._compute_quantity(line_quantity / bom.product_qty,
+                product_qty = bom.product_qty == 0.0 and 1.0 or bom.product_qty
+                converted_line_quantity = current_line.product_uom_id._compute_quantity(line_quantity / product_qty,
                                                                                         bom.product_uom_id)
                 bom_lines = [(line, bom_product, converted_line_quantity, current_line) for line in
                              bom.bom_line_ids] + bom_lines

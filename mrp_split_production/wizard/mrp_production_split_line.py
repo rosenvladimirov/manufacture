@@ -27,6 +27,15 @@ class MrpSplitProductionWizardLine(models.TransientModel):
         comodel_name='mrp.production',
         string='Production',
     )
+    bom_id = fields.Many2one(
+        comodel_name='mrp.bom',
+        string='Bom',
+    )
+    bom_ids = fields.Many2many(
+        comodel_name='mrp.bom',
+        string='Boms',
+        compute='_compute_bom_ids',
+    )
     product_id = fields.Many2one(
         comodel_name='product.product',
         related='production_id.product_id',
@@ -67,6 +76,11 @@ class MrpSplitProductionWizardLine(models.TransientModel):
         string='Res of parts',
         digits=dp.get_precision('Product Unit of Measure'),
     )
+
+    @api.multi
+    def _compute_bom_ids(self):
+        for record in self:
+            record.bom_ids = [(6, False, record.product_id.bom_ids.ids)]
 
     @api.onchange('split_to')
     @api.depends('part', 'rest')

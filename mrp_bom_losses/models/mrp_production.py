@@ -111,6 +111,9 @@ class MrpProduction(models.Model):
                 if move.product_id.type != 'product':
                     qty = move.quantity_done or move.product_qty
                     service_amount += move.price_unit * qty
+            for line in production.bom_id.bom_line_ids:
+                if line.product_id.type == 'service' and line.product_id.property_subcontracted_service:
+                    service_amount += line.product_id.standard_price
             production.service_amount = service_amount
 
     def _set_service_amount(self):
@@ -122,6 +125,9 @@ class MrpProduction(models.Model):
                 if move.product_id.type != 'product':
                     service_product |= move.product_id
                     qty = move.quantity_done or move.product_qty
+            for line in production.bom_id.bom_line_ids:
+                if line.product_id.type == 'service' and line.product_id.property_subcontracted_service:
+                    service_product |= line.product_id
             if len(service_product) == 1 and qty:
                 price = service_amount / qty
                 service_product.write({'standard_price': price})
@@ -224,15 +230,45 @@ class MrpProduction(models.Model):
                                 own_amount += amount_line
                             else:
                                 amount += amount_line
-                            info.append(_("Product: %s\t%s*%s\t%s\t%s") % (
-                            move.product_id.display_name, valued_quantity, abs(price_unit), amount_line, amount))
+                            info.append([move.product_id.display_name,
+                                         valued_quantity,
+                                         abs(price_unit),
+                                         amount_line,
+                                         amount])
                             _logger.info("AMOUNT %s(%s)-%s: \n(%s*%s, %s) = %s" % (
                                 move.product_id.display_name, move.product_id.type, qty, valued_quantity,
                                 abs(price_unit),
                                 production.company_id.currency_id.round(abs(price_unit) * valued_quantity), amount,
                             ))
-                msg = _("Info for calculations lines:\n%s ") % ("\n".join(info),)
-                msg += _('\nSummarize: %s for %s = %s') % (product_qty, amount, amount / product_qty)
+                msg = "<table><thead><tr><th colspan='100' style='padding-left: 5px; padding-right: 5px;'>"
+                msg += _("Info for calculations lines")
+                msg += "</th></tr>"
+                msg += "<tr><th>"
+                msg += _('Component')
+                msg += "</th>"
+                msg += "<th>"
+                msg += _('UOM Quantity')
+                msg += "</th>"
+                msg += "<th>"
+                msg += _('Price unit')
+                msg += "</th>"
+                msg += "<th>"
+                msg += _('Amount')
+                msg += "</th>"
+                msg += "<th>"
+                msg += _('Subtotal')
+                msg += "</th>"
+                msg += "</tr></thead>"
+                msg += "<tbody>"
+                for line in info:
+                    msg += "<tr>"
+                    for col in line:
+                        msg += "<td style='padding-left: 5px; padding-right: 5px;'>%s</td>" % col
+                    msg += "</tr>"
+                msg += "</tbody>"
+                msg += "<tfoot><tr><td colspan='100' style='padding-left: 5px; padding-right: 5px;'>"
+                msg += _('Summarize: %s for %s = %s') % (product_qty, amount, amount / product_qty)
+                msg += "</td></tr></tfoot></table>"
                 production.message_post(body=msg)
             amount += production.service_amount
             production.amount = amount
@@ -257,7 +293,7 @@ class MrpProduction(models.Model):
         for production in self:
             service_amount = 0
             for line in production.bom_id.bom_line_ids:
-                if line.product_id.type == 'service':
+                if line.product_id.type == 'service' and line.product_id.property_subcontracted_service:
                     # care este comanda de achizitie ?
                     orders = self.env['purchase.order'].search([('group_id', '=', production.procurement_group_id.id)])
                     for order in orders:

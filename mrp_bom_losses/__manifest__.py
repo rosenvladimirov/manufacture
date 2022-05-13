@@ -13,6 +13,7 @@
         "mrp_production_service",
         "queue_job",
         "product",
+        'subcontracted_service',
         #"mrp_workcenter_costing",
     ],
     "data": [

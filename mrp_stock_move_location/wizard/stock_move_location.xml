@@ -104,4 +104,13 @@
         id="wiz_mrp_stock_move_location_action"
         view_id="view_wiz_mrp_stock_move_location"/>
 
+    <act_window name="Create semi product move"
+        res_model="wiz.mrp.stock.move.location"
+        src_model="mrp.production"
+        view_mode="form"
+        context="{'move_semi_product': True}"
+        target="new"
+        key2="client_action_multi"
+        id="wiz_mrp_stock_move_location_semi_action"
+        view_id="view_wiz_mrp_stock_move_location"/>
 </odoo>

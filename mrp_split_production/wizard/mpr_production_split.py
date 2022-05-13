@@ -145,6 +145,8 @@ class MrpSplitProductionWizard(models.TransientModel):
         for line in production_ids.sorted(lambda r: r.name):
             production.append((0, False, {
                 'production_id': line.id,
+                'bom_id': line.bom_id.id,
+                'bom_ids': [(6, False, line.product_id.bom_ids.ids)],
                 'product_id': line.product_id.id,
                 'product_qty': line.product_qty,
                 'oring_product_qty': line.oring_product_qty,
@@ -346,6 +348,8 @@ class MrpSplitProductionWizard(models.TransientModel):
         for record in self:
             for line in record.production_line_ids:
                 production = line.production_id
+                if line.bom_id != production.bom_id:
+                    production.bom_id = line.bom_id
                 update_qty_wizard = self.env['change.production.qty'].create({
                     'mo_id': production.id,
                     'product_qty': production.product_qty,
