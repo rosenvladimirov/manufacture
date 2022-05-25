@@ -69,6 +69,7 @@ class MrpSplitProductionWizard(models.TransientModel):
         states = [
             ('split', _('Split')),
             ('restore', _('Restore')),
+            ('plan', _('Plan order')),
             ('backorder', _('Back order')),
             ('location', _('Change locations')),
             ('bom', _('BOM update')),
@@ -310,18 +311,22 @@ class MrpSplitProductionWizard(models.TransientModel):
             for line in record.production_line_ids:
                 line.production_id.location_src_id = line.location_src_id
                 line.production_id.location_dest_id = line.location_dest_id
-        #     production_ids = record.production_line_ids.mapped('production_id')
-        #     action_ref = self.env.ref('mrp.mrp_production_action')
-        #     if not action_ref or not production_ids:
-        #         return {'type': 'ir.actions.act_window_close'}
-        #     action = action_ref.read()[0]
-        #     action['domain'] = [('id', 'in', production_ids.ids)]
-        #     return action
-        # return {'type': 'ir.actions.act_window_close'}
 
     @api.multi
     def action_change_location_production(self):
         self.with_delay().server_action_change_location_production()
+        return {'type': 'ir.actions.act_window_close'}
+
+    @api.multi
+    @job
+    def server_action_plan_production(self):
+        for record in self:
+            for line in record.production_line_ids.filtered(lambda r: r.production_id.state == 'confirmed'):
+                line.production_id.button_plan()
+
+    @api.multi
+    def action_change_plan_production(self):
+        self.with_delay().server_action_plan_production()
         return {'type': 'ir.actions.act_window_close'}
 
     @api.multi

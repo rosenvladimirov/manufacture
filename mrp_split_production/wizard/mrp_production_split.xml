@@ -11,7 +11,7 @@
                 <sheet>
                     <div class="oe_button_box" name="button_box"/>
                     <group>
-                        <field name="sale_id" options="{'no_create': True}"/>
+                        <field name="sale_id" options="{'no_create': True}" attrs="{'invisible': [('state', 'not in', ['split', 'location'])]}"/>
                         <field name="mrp_product_tmpl_id" colspan="4"
                                options="{'no_create': True}"
                                attrs="{'invisible': [('state', '!=', 'split')]}"
@@ -96,6 +96,8 @@
                                 type="object" class="btn-primary" attrs="{'invisible': [('state', '!=', 'dates')]}"/>
                         <button name="action_change_location_production" string="Location change"
                                 type="object" class="btn-primary" attrs="{'invisible': [('state', '!=', 'location')]}"/>
+                        <button name="action_change_plan_production" string="Plane"
+                                type="object" class="btn-primary" attrs="{'invisible': [('state', '!=', 'plan')]}"/>
                         <button special="cancel" string="Cancel" class="btn-default"/>
                     </footer>
                 </sheet>

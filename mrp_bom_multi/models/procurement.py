@@ -35,9 +35,12 @@ class ProcurementRule(models.Model):
         sale_line_ids = self.env['sale.order.line']
         company_id = False
         qty = 0.0
+        production_id = self.env['mrp.production']
         if values.get('move_dest_ids') and not self._context.get('stop_split_by_partner', False):
             product_qty_vals = {}
             for move in values['move_dest_ids']:
+                if move.production_id:
+                    production_id |= move.production_id
                 partner |= move.partner_id or move.picking_partner_id
                 company |= move.company_id
                 qty += move.product_uom_qty
@@ -84,6 +87,8 @@ class ProcurementRule(models.Model):
             move = values.get('move_dest_ids')[0]
             if company:
                 company_id = company[0]
+            # if self.env['mrp.production.merge'].search([('oring_production_id', '=', production_id.id)]):
+            #     return True
             domain_values = dict(values)
             domain_values.update({
                 'product_id': product_id.id,
@@ -125,7 +130,8 @@ class ProcurementRule(models.Model):
                         stock_move_id=move.id,
                         sale_id=production.sale_id and production.sale_id.id or False,
                         sale_line_id=move.sale_line_id,
-                        picking_id=move.picking_id,
+                        picking_id=move.picking_id and move.picking_id.id or False,
+                        oring_production_id=production_id and production_id[0].id or False,
                     )))
             origin_production = values.get('move_dest_ids') and values['move_dest_ids'][0]. \
                 raw_material_production_id or False

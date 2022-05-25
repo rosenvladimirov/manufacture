@@ -5,14 +5,49 @@ from odoo import api, models, fields, _
 from odoo.addons.mrp.models.mrp_bom import MrpBom as mrp_bom_explode
 from odoo.addons import decimal_precision as dp
 from odoo.exceptions import UserError, ValidationError
-from odoo.tools import float_round
+from odoo.tools import float_round, float_compare
 
 import logging
+
 _logger = logging.getLogger(__name__)
 
 
-class MrpBom(models.Model):
+class MrpBomLine(models.Model):
     _inherit = 'mrp.bom.line'
+
+    def _message_get(self, bom_lines, values):
+        msg = "<b>The bom line quantity has been updated.</b><ul>"
+        for line in bom_lines:
+            msg += "<li> %s:" % (line.product_id.display_name,)
+            msg += "<br/>" + _("Quantity") + ": %s -> %s <br/>" % (
+                line.product_qty, float(values['product_qty']),)
+        msg += "</ul>"
+        return msg
+
+    def _update_line(self, values):
+        boms = self.mapped('bom_id')
+        for bom in boms:
+            bom_lines = self.filtered(lambda x: x.bom_id == bom)
+            msg = self._message_get(bom_lines, values)
+            bom.message_post(body=msg)
+
+    @api.multi
+    def write(self, values):
+        if 'product_qty' in values:
+            precision = self.env['decimal.precision'].precision_get('Product Unit of Measure')
+            self.filtered(
+                lambda r: float_compare(r.product_qty, values['product_qty'],
+                                        precision_digits=precision) != 0)._update_line(values)
+        # if 'product_id' in values:
+        #     boms = self.mapped('bom_id')
+        #     for bom in boms:
+        #         msg = "<b>The bom line product has been updated.</b><ul>"
+        #         bom_lines = self.filtered(lambda x: x.bom_id == bom)
+        #         for line in bom_lines:
+        #             msg += "<li> %s:" % (line.product_id.display_name,)
+        #         msg += "</ul>"
+        #         bom.message_post(body=msg)
+        return super(MrpBomLine, self).write(values)
 
     @api.multi
     @api.depends('loss', 'product_qty')
@@ -66,12 +101,13 @@ class MrpBom(models.Model):
             current_line, current_product, current_qty, parent_line = bom_lines[0]
             bom_lines = bom_lines[1:]
 
-            variant_product = (current_line.use_master and current_line.type == 'phantom') and master_product or current_product
+            variant_product = (
+                                      current_line.use_master and current_line.type == 'phantom') and master_product or current_product
             if current_line._skip_bom_line(variant_product):
                 if current_line.use_master:
                     raise UserError(_(
                         'No match on parent master and child variant!  No match attributes %s!') % (
-                                    tuple([x.name for x in variant_product.attribute_value_ids]),))
+                                        tuple([x.name for x in variant_product.attribute_value_ids]),))
                 continue
             line_quantity = current_qty * current_line.product_qty_real
             line_quantity_real = current_qty * current_line.product_qty
@@ -132,6 +168,7 @@ class MrpBom(models.Model):
                 product_tmpl=self.product_id.product_tmpl_id,
                 product=self.product_id,
                 picking_type=bom_picking_type)
+
 
 mrp_bom_explode.explode = MrpBom.explode
 mrp_bom_explode._compute_child_bom_id = MrpBom._compute_child_bom_id

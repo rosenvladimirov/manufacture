@@ -43,6 +43,7 @@ class MrpProduction(models.Model):
             vals ={}
         return {
             'production_id': self.id,
+            'oring_production_id': vals.get('oring_production_id'),
             'product_id': self.product_id.id,
             'product_qty': vals.get('product_qty', False) or self.product_qty,
             'product_uom_id': self.product_uom_id.id,
@@ -67,6 +68,7 @@ class MrpProductionMerge(models.Model):
     production_id = fields.Many2one(
         'mrp.production', 'Manufacturing Order',
         index=True, ondelete='cascade', required=True, track_visibility='onchange')
+    oring_production_id = fields.Many2one('mrp.production', 'Oring production')
     product_id = fields.Many2one('product.product', 'Manufacture product')
     product_qty = fields.Float('Quantity To Produce', digits=dp.get_precision('Product Unit of Measure'),
                                readonly=True, required=True, track_visibility='onchange')

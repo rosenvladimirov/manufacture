@@ -255,6 +255,7 @@ class BomManageVariant(models.TransientModel):
         for record in self:
             values = self.env['product.attribute.value']
             total_bom_line_ids = record.bom_id.bom_line_ids
+
             # use first by component
             for value in record.product_attribute_ids.filtered(lambda r: not r.system_all):
                 values += value.value_id
@@ -274,7 +275,7 @@ class BomManageVariant(models.TransientModel):
                         components |= product
                     # _logger.info("PUT NEW COMPONENT %s-%s=%s" % (
                     # product.attribute_value_ids, active_values, product.attribute_value_ids - active_values))
-            count_components = len(components)
+            # count_components = len(components)
             # mrp_product_attribute_ids = record.mrp_product_attribute_ids
             mrp_value_ids = record.mrp_product_tmpl_id.mapped('product_variant_ids').mapped('attribute_value_ids')
             # atr_mrp_product_attribute_ids = mrp_product_attribute_ids.mapped('attribute_id')

@@ -31,8 +31,8 @@ class StockMove(models.Model):
             move_raw_ids = production_id.move_raw_ids.filtered(lambda r: r.product_id == self.product_id)
             used_lots = move_raw_ids.mapped('move_line_ids').mapped('lot_id')
             stock_move_lines_ids = production_id.stock_move_lines_ids. \
-                sorted(lambda r: "%s-%s" % (r.product_id.id, r.lot_id.id)). \
-                filtered(lambda r: r.product_id == self.product_id and r.lot_id.id not in used_lots.ids)
+                filtered(lambda r: r.product_id == self.product_id and r.lot_id.id not in used_lots.ids).\
+                sorted(lambda r: "%s-%s" % (r.product_id.id, r.lot_id.name))
             taken_quantity = 0.0
             need_current = self.product_uom_qty
             for line in stock_move_lines_ids:
