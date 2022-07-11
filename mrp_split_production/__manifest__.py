@@ -15,6 +15,7 @@
         "product",
         'mrp_bom_multi',
         'mrp_stock_move_location',
+        'mrp_workorder_auto_finish',
         'queue_job',
     ],
     'data': [

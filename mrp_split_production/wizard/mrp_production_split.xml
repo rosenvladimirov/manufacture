@@ -81,11 +81,18 @@
                             </kanban>
                         </field>
                     </group>
+                    <group class="oe_subtotal_footer oe_right" colspan="2" name="totals">
+                        <field name="rest"/>
+                        <field name="part"/>
+                    </group>
+                    <div class="oe_clear"/>
                     <footer>
                         <button name="action_split_production" string="Split production"
                                 type="object" class="btn-primary" attrs="{'invisible': [('state', '!=', 'split')]}"/>
                         <button name="action_backorder_production" string="Back order"
                                 type="object" class="btn-primary" attrs="{'invisible': [('state', '!=', 'backorder')]}"/>
+                        <button name="action_produce_production" string="Produce production"
+                                type="object" class="btn-primary" attrs="{'invisible': [('state', '!=', 'produce')]}"/>
                         <button name="action_cancel_production" string="Cancel production"
                                 type="object" class="btn-primary" attrs="{'invisible': [('state', '!=', 'cancel')]}"/>
                         <button name="action_delete_production" string="Delete production"

@@ -2,9 +2,10 @@
 # License AGPL-3 - See http://www.gnu.org/licenses/agpl-3.0.html
 
 from odoo import api, models, fields, _
-from odoo.addons.mrp.models.mrp_bom import MrpBom as mrp_bom_explode
-from odoo.addons import decimal_precision as dp
-from odoo.exceptions import UserError, ValidationError
+from odoo.addons.mrp.models.mrp_bom import MrpBom as mrp_bom
+from odoo.addons.mrp.models.mrp_bom import MrpBomLine as mrp_bom_line
+
+from odoo.exceptions import UserError
 from odoo.tools import float_round, float_compare
 
 import logging
@@ -12,57 +13,28 @@ import logging
 _logger = logging.getLogger(__name__)
 
 
-class MrpBomLine(models.Model):
-    _inherit = 'mrp.bom.line'
+class MrpBom(models.Model):
+    _inherit = 'mrp.bom'
 
-    def _message_get(self, bom_lines, values):
-        msg = "<b>The bom line quantity has been updated.</b><ul>"
-        for line in bom_lines:
-            msg += "<li> %s:" % (line.product_id.display_name,)
-            msg += "<br/>" + _("Quantity") + ": %s -> %s <br/>" % (
-                line.product_qty, float(values['product_qty']),)
-        msg += "</ul>"
-        return msg
-
-    def _update_line(self, values):
-        boms = self.mapped('bom_id')
-        for bom in boms:
-            bom_lines = self.filtered(lambda x: x.bom_id == bom)
-            msg = self._message_get(bom_lines, values)
-            bom.message_post(body=msg)
-
-    @api.multi
-    def write(self, values):
-        if 'product_qty' in values:
-            precision = self.env['decimal.precision'].precision_get('Product Unit of Measure')
-            self.filtered(
-                lambda r: float_compare(r.product_qty, values['product_qty'],
-                                        precision_digits=precision) != 0)._update_line(values)
-        # if 'product_id' in values:
-        #     boms = self.mapped('bom_id')
-        #     for bom in boms:
-        #         msg = "<b>The bom line product has been updated.</b><ul>"
-        #         bom_lines = self.filtered(lambda x: x.bom_id == bom)
-        #         for line in bom_lines:
-        #             msg += "<li> %s:" % (line.product_id.display_name,)
-        #         msg += "</ul>"
-        #         bom.message_post(body=msg)
-        return super(MrpBomLine, self).write(values)
-
-    @api.multi
-    @api.depends('loss', 'product_qty')
-    def _compute_product_qty_real(self):
-        for rec in self:
-            rec.product_qty_real = rec.product_qty * (1 + rec.loss / 100)
-
-    loss = fields.Float("Enter The losses by %", help="Please enter the losses by percentage")
-    product_qty_real = fields.Float(string="Re-calqulated Qty", compute=_compute_product_qty_real)
-    type = fields.Selection([
-        ('normal', 'Manufacture this product'),
-        ('phantom', 'Kit')], 'BoM Type',
-        default='normal')
-    use_master = fields.Boolean("Use master")
-    block_fallow = fields.Boolean("Block follow operation type")
+    @api.model
+    def _bom_find(self, product_tmpl=None, product=None, picking_type=None, company_id=False):
+        """ Finds BoM for particular product, picking and company """
+        if product:
+            if not product_tmpl:
+                product_tmpl = product.product_tmpl_id
+            domain = ['|', ('product_id', '=', product.id), '&', ('product_id', '=', False),
+                      ('product_tmpl_id', '=', product_tmpl.id)]
+        elif product_tmpl:
+            domain = [('product_tmpl_id', '=', product_tmpl.id)]
+        else:
+            # neither product nor template, makes no sense to search
+            return False
+        if picking_type:
+            domain += ['|', ('picking_type_id', '=', picking_type.id), ('picking_type_id', '=', False)]
+        if company_id or self.env.context.get('company_id'):
+            domain = domain + [('company_id', '=', company_id or self.env.context.get('company_id'))]
+        # order to prioritize bom with product_id over the one without
+        return self.search(domain, order='sequence DESC, product_id', limit=1)
 
     def explode(self, product, quantity, picking_type=False):
         """
@@ -155,6 +127,55 @@ class MrpBomLine(models.Model):
 
         return boms_done, lines_done
 
+
+mrp_bom.explode = MrpBom.explode
+mrp_bom._bom_find = MrpBom._bom_find
+
+
+class MrpBomLine(models.Model):
+    _inherit = 'mrp.bom.line'
+
+    def _message_get(self, bom_lines, values):
+        msg = "<b>The bom line quantity has been updated.</b><ul>"
+        for line in bom_lines:
+            msg += "<li> %s: " % (line.product_id.display_name,)
+            msg += _("Quantity") + ": %s -> %s </li>" % (
+                line.product_qty, float(values['product_qty']),)
+        msg += "</ul>"
+        return msg
+
+    def _update_line(self, values):
+        boms = self.mapped('bom_id')
+        for bom in boms:
+            bom_lines = self.filtered(lambda x: x.bom_id == bom)
+            msg = self._message_get(bom_lines, values)
+            bom.message_post(body=msg)
+
+    @api.multi
+    def write(self, values):
+        for record in self:
+            if 'product_qty' in values:
+                precision = self.env['decimal.precision'].precision_get('Product Unit of Measure')
+                record.filtered(
+                    lambda r: r.product_id and float_compare(r.product_qty, values['product_qty'],
+                                                             precision_digits=precision) != 0)._update_line(values)
+        return super(MrpBomLine, self).write(values)
+
+    @api.multi
+    @api.depends('loss', 'product_qty')
+    def _compute_product_qty_real(self):
+        for rec in self:
+            rec.product_qty_real = rec.product_qty * (1 + rec.loss / 100)
+
+    loss = fields.Float("Enter The losses by %", help="Please enter the losses by percentage")
+    product_qty_real = fields.Float(string="Re-calqulated Qty", compute=_compute_product_qty_real)
+    type = fields.Selection([
+        ('normal', 'Manufacture this product'),
+        ('phantom', 'Kit')], 'BoM Type',
+        default='normal')
+    use_master = fields.Boolean("Use master")
+    block_fallow = fields.Boolean("Block follow operation type")
+
     @api.one
     @api.depends('product_id', 'bom_id')
     def _compute_child_bom_id(self):
@@ -170,5 +191,4 @@ class MrpBomLine(models.Model):
                 picking_type=bom_picking_type)
 
 
-mrp_bom_explode.explode = MrpBom.explode
-mrp_bom_explode._compute_child_bom_id = MrpBom._compute_child_bom_id
+mrp_bom_line._compute_child_bom_id = MrpBomLine._compute_child_bom_id

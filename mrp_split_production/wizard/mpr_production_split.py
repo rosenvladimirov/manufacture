@@ -1,13 +1,12 @@
-# Copyright (C) 2011 Julius Network Solutions SARL <contact@julius.fr>
-# Copyright 2018 Camptocamp SA
-# Copyright 2019 Sergio Teruel - Tecnativa <sergio.teruel@tecnativa.com>
-# License AGPL-3.0 or later (http://www.gnu.org/licenses/agpl)
+# -*- coding: utf-8 -*-
+# Part of Odoo. See LICENSE file for full copyright and licensing details.
 
 from odoo import api, fields, models, _
 import logging
 
 from odoo.tools import float_compare
 from odoo.addons.queue_job.job import job
+from odoo.addons import decimal_precision as dp
 
 _logger = logging.getLogger(__name__)
 
@@ -63,6 +62,16 @@ class MrpSplitProductionWizard(models.TransientModel):
     date_planned_finished = fields.Datetime(
         'Deadline End', default=fields.Datetime.now,
     )
+    part = fields.Float(
+        string='Part size',
+        digits=dp.get_precision('Product Unit of Measure'),
+        compute='_compute_part',
+    )
+    rest = fields.Float(
+        string='Res of parts',
+        digits=dp.get_precision('Product Unit of Measure'),
+        compute='_compute_rest',
+    )
 
     @api.model
     def _selection_get_states(self):
@@ -71,6 +80,7 @@ class MrpSplitProductionWizard(models.TransientModel):
             ('restore', _('Restore')),
             ('plan', _('Plan order')),
             ('backorder', _('Back order')),
+            ('produce', _('Produce production')),
             ('location', _('Change locations')),
             ('bom', _('BOM update')),
             ('dates', _('Dates change')),
@@ -99,6 +109,23 @@ class MrpSplitProductionWizard(models.TransientModel):
                 record.mrp_product_attribute_ids = values_ids
             else:
                 record.mrp_product_attribute_ids = [(6, False, [])]
+
+    @api.multi
+    def _compute_part(self):
+        for record in self:
+            record.part = sum([x.part for x in record.production_line_ids])
+
+    @api.multi
+    def _compute_rest(self):
+        for record in self:
+            record.part = sum([x.part for x in record.production_line_ids])
+
+    @api.onchange('production_line_ids')
+    @api.depends('part', 'rest')
+    def onchange_production_line_ids(self):
+        for record in self:
+            record.part = sum([x.part for x in record.production_line_ids])
+            record.part = sum([x.part for x in record.production_line_ids])
 
     @api.onchange('mrp_product_attribute_ids')
     @api.depends('production_line_ids')
@@ -222,6 +249,8 @@ class MrpSplitProductionWizard(models.TransientModel):
                 action = record.action_restore_change()
             elif record.state == 'backorder':
                 action = record.action_backorder_production()
+            elif record.state == 'produce':
+                action = record.action_produce_production()
             elif record.state == 'location':
                 action = record.action_change_location_production()
             elif record.state == 'bom':
@@ -264,6 +293,8 @@ class MrpSplitProductionWizard(models.TransientModel):
                 if product_qty != 0.0 and production.oring_product_qty - product_qty > 0:
                     production_copy_ids |= production
                     rest = production.oring_product_qty - product_qty
+                    if line.rest != 0.0:
+                        rest = line.rest
                     product_qty += rest
                     production_copy = production.copy()
                     production_copy.date_planned_start = production.date_planned_start
@@ -385,6 +416,30 @@ class MrpSplitProductionWizard(models.TransientModel):
             for line in record.production_line_ids:
                 line.production_id.date_planned_start = line.date_planned_start
                 line.production_id.date_planned_finished = line.date_planned_finished
+        return {'type': 'ir.actions.act_window_close'}
+
+    @api.multi
+    def action_produce_production(self):
+        for record in self:
+            production_produce_ids = self.env['mrp.production']
+            for line in record.production_line_ids:
+                production = line.production_id
+                produce_wizard = self.env['wiz.mrp.workorder.process'].with_context({
+                    # 'active_model': 'mrp.production',
+                    # 'active_id': production.id,
+                    'default_mo_id': production.id,
+                    # 'default_product_qty': line.part,
+                }).create({})
+                produce_wizard.action_process_workorder()
+                if production.state != 'done':
+                    production_produce_ids |= production
+
+            action_ref = self.env.ref('mrp.mrp_production_action')
+            if not action_ref or not production_produce_ids:
+                return {'type': 'ir.actions.act_window_close'}
+            action = action_ref.read()[0]
+            action['domain'] = [('id', 'in', production_produce_ids.ids)]
+            return action
         return {'type': 'ir.actions.act_window_close'}
 
     @api.multi

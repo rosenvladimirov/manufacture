@@ -13,6 +13,11 @@ class StockMove(models.Model):
 
     operation_ids = fields.One2many("mrp.routing.workcenter", compute="_compute_operation_ids")
     own_value = fields.Float(copy=False)
+    own_price_unit = fields.Float(
+        'Own Unit Price',
+        help="Technical field used to record the product cost set by the user during a picking confirmation (when "
+             "costing method used is 'average price' or 'real'). Value given in company currency and in product uom.",
+        copy=False)  # as it's a technical field, we intentionally don't provide the digits attribute
 
     @api.depends('production_id.bom_id', 'raw_material_production_id')
     @api.multi

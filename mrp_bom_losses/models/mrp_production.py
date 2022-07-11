@@ -114,7 +114,7 @@ class MrpProduction(models.Model):
             for line in production.bom_id.bom_line_ids:
                 if line.product_id.type == 'service' and line.product_id.property_subcontracted_service:
                     service_amount += line.product_id.standard_price
-            production.service_amount = service_amount
+            production.service_amount = abs(service_amount)
 
     def _set_service_amount(self):
         for production in self:
@@ -130,7 +130,7 @@ class MrpProduction(models.Model):
                     service_product |= line.product_id
             if len(service_product) == 1 and qty:
                 price = service_amount / qty
-                service_product.write({'standard_price': price})
+                service_product.write({'standard_price': abs(price)})
 
     @api.multi
     def _calculate_amount(self, consumed_moves=False):
@@ -143,7 +143,7 @@ class MrpProduction(models.Model):
                     or production.state not in ['confirmed', 'done', 'cancel']:
                 product_qty = production.product_qty
                 planned_cost = True
-            _logger.info("CALCULATEE PRODUCTION %s" % planned_cost)
+            # _logger.info("CALCULATEE PRODUCTION %s" % planned_cost)
             if planned_cost:
                 for move in production.move_raw_ids:
                     if move.product_id.type in ('product', 'consu'):
@@ -280,12 +280,15 @@ class MrpProduction(models.Model):
     def _cal_price(self, consumed_moves):
         for production in self:
             production._calculate_amount(consumed_moves)
+            production.product_id.own_standard_price = production.own_calculate_price
             # qty_total_productions = sum(x.quantity_done for x in production.move_finished_ids)
             for product in production.move_finished_ids:
                 product.price_unit = production.calculate_price
                 product.value = production.amount
+                product.own_value = production.own_amount
+                product.own_price_unit = production.own_calculate_price
                 product.product_price_update_before_done()
-                _logger.info("UNIT PRICE %s(%s:%s)" % (product.price_unit, production.calculate_price, production.own_calculate_price))
+                # _logger.info("UNIT PRICE %s(%s:%s)" % (product.price_unit, production.calculate_price, production.own_calculate_price))
         return super(MrpProduction, self)._cal_price(consumed_moves)
 
     @api.multi
@@ -357,13 +360,13 @@ class MrpProduction(models.Model):
             production.with_context(dict(self._context, force_accounting_date=production.date_finished)). \
                 _cal_price(production.move_raw_ids.filtered(lambda x: x.state == 'done'))
             for move in raw_moves:
-                _logger.info("MOVE COMPONENTS %s(%s)" % (move.price_unit, move.value))
+                # _logger.info("MOVE COMPONENTS %s(%s)" % (move.price_unit, move.value))
                 move.with_context(dict(self._context,
                                        rebuld_try=True,
                                        force_accounting_date=production.date_finished,
                                        force_valuation=True)).rebuild_account_move()
             for move in final_moves:
-                _logger.info("MOVE PRODUCTIONS %s=%s(%s)" % (production.calculate_price, move.price_unit, move.value))
+                # _logger.info("MOVE PRODUCTIONS %s=%s(%s)" % (production.calculate_price, move.price_unit, move.value))
                 move.with_context(dict(self._context,
                                        rebuld_try=True,
                                        force_accounting_date=production.date_finished)).rebuild_account_move()
