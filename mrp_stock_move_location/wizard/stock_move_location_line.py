@@ -68,6 +68,10 @@ class MrpStockMoveLocationWizardLine(models.TransientModel):
         string="Exclude Quantity to move",
         digits=dp.get_precision('Product Unit of Measure'),
     )
+    total_quantity = fields.Float(
+        string="Total Quantity to move",
+        digits=dp.get_precision('Product Unit of Measure'),
+    )
     product_uom_qty = fields.Float(
         string="Quantity to move",
         digits=dp.get_precision('Product Unit of Measure'),

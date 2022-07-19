@@ -185,7 +185,11 @@ class MrpStockMoveLocationWizard(models.TransientModel):
             source_location_save = source_location
             source_location = dest_location
             dest_location = source_location_save
-        available_quantity = quant._get_available_quantity(move_line.product_id, move_line.location_dest_id)
+        available_quantity = quant._get_available_quantity(move_line.product_id, move_line.location_dest_id, strict=True)
+        total_quantity = 0.0
+        warehouse_ids = self.env['stock.warehouse'].search([('company_id', '=', self.env.user.company_id.id)])
+        for warehouse in warehouse_ids:
+            total_quantity += quant._get_available_quantity(move_line.product_id, warehouse.lot_stock_id)
         return {
             'sequence': move_line.sequence,
             'name': production.name,
@@ -205,6 +209,7 @@ class MrpStockMoveLocationWizard(models.TransientModel):
             'unit_factor': move_line.unit_factor,
             'production_ids': productions and [(6, False, productions.ids)] or False,
             'exclude_product_uom_qty': available_quantity,
+            'total_quantity': total_quantity,
         }
 
     @api.onchange('origin_location_id')

@@ -50,10 +50,11 @@
                          groups="stock.group_production_lot" options="{'no_create': True}"/>
                   <field name="product_uom_qty"/>
                   <field name="exclude_product_uom_qty" readonly="1"/>
+                  <field name="total_quantity" readonly="1"/>
                   <field name="real_product_uom_qty"/>
                   <field name="lot_ids" invisible="1"/>
                   <field name="custom" invisible="1" />
-                  <field name="max_quantity" attrs="{'readonly': [('custom', '!=', True)]}" force_save="1"/>
+                  <field name="max_quantity" attrs="{'readonly': [('custom', '!=', True)]}" force_save="1" invisible="1"/>
                   <field name="production_ids" invisible="1" force_save="1"/>
               </tree>
               <kanban class="o_kanban_mobile">
