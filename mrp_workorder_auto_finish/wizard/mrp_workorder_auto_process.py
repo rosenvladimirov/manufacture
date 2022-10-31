@@ -20,10 +20,10 @@ class MrpWorkorderProcess(models.TransientModel):
         comodel_name="wiz.mrp.workorder.process.line",
         inverse_name="production_process_wizard_id",
     )
-
     product_qty = fields.Float(
         'Quantity To Process',
         digits=dp.get_precision('Product Unit of Measure'), required=True)
+    force_mark_as_done = fields.Boolean('Force mark as done')
 
     @api.model
     def default_get(self, default_fields):
@@ -94,8 +94,23 @@ class MrpWorkorderProcess(models.TransientModel):
                     raise UserError(_('The work order %s in state %s') %
                                     (workorder_id.name, workorder_id.working_state))
             for mo_id in mo_ids:
+                # for stock_move in mo_id.move_raw_ids:
+                #     for stock_move_line in stock_move.move_line_ids.filtered(lambda r: r.qty_done != 0.0):
+                #         try:
+                #             stock_move._update_reserved_quantity(
+                #                 stock_move_line.qty_done, stock_move_line.qty_done, stock_move_line.location_id,
+                #                 lot_id=stock_move_line.lot_id, package_id=stock_move_line.package_id,
+                #                 owner_id=stock_move_line.owner_id and stock_move_line.owner_id or stock_move_line.owner_id,
+                #                 strict=True,
+                #             )
+                #         except ValueError:
+                #             _logger.info(_('Error when validate production order'))
+                for raw_line in mo_id.raw_move_line_ids:
+                    if raw_line.qty_done != 0.0 and raw_line.product_id.tracking != 'none' and not raw_line.lot_id:
+                        raw_line.qty_done = 0.0
                 if mo_id.check_to_done \
-                        and not any([x for x in mo_id.move_raw_ids if x.product_uom_qty != x.quantity_done]):
+                        and (not any([x for x in mo_id.move_raw_ids if x.product_uom_qty != x.quantity_done])
+                             or record.force_mark_as_done):
                     try:
                         mo_id.button_mark_done()
                     except ValueError:
@@ -125,7 +140,7 @@ class MrpWorkorderProcessLine(models.TransientModel):
         'Currently Produced Quantity', default=1.0,
         digits=dp.get_precision('Product Unit of Measure'),
         related='workorder_id.qty_producing',
-        )
+    )
     state = fields.Selection([
         ('pending', 'Pending'),
         ('ready', 'Ready'),

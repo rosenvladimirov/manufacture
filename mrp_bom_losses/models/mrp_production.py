@@ -113,7 +113,7 @@ class MrpProduction(models.Model):
                     service_amount += move.price_unit * qty
             for line in production.bom_id.bom_line_ids:
                 if line.product_id.type == 'service' and line.product_id.property_subcontracted_service:
-                    service_amount += line.product_id.standard_price
+                    service_amount += line.product_id.standard_price * production.qty_produced*line.product_qty
             production.service_amount = abs(service_amount)
 
     def _set_service_amount(self):
@@ -168,10 +168,10 @@ class MrpProduction(models.Model):
                             if move.product_id.product_tmpl_id.own_mrp_component:
                                 own_amount += price_unit * qty * mean(time_cycle_manual)
                         else:
-                            _logger.info(
-                                "PRODUCT %s(%s)" % (move.product_id.display_name, price_unit))
+                            # _logger.info(
+                            #     "PRODUCT %s(%s)" % (move.product_id.display_name, price_unit))
                             if move.product_id.product_tmpl_id.own_mrp_component:
-                                _logger.info("OWN %s(%s)" % (move.product_id.display_name, price_unit))
+                                # _logger.info("OWN %s(%s)" % (move.product_id.display_name, price_unit))
                                 own_amount += price_unit * qty
                             else:
                                 amount += price_unit * qty
@@ -235,11 +235,14 @@ class MrpProduction(models.Model):
                                          abs(price_unit),
                                          amount_line,
                                          amount])
-                            _logger.info("AMOUNT %s(%s)-%s: \n(%s*%s, %s) = %s" % (
-                                move.product_id.display_name, move.product_id.type, qty, valued_quantity,
-                                abs(price_unit),
-                                production.company_id.currency_id.round(abs(price_unit) * valued_quantity), amount,
-                            ))
+                            # _logger.info("AMOUNT %s(%s)-%s: \n(%s*%s, %s) = %s" % (
+                            #     move.product_id.display_name, move.product_id.type, qty, valued_quantity,
+                            #     abs(price_unit),
+                            #     production.company_id.currency_id.round(abs(price_unit) * valued_quantity), amount,
+                            # ))
+                # force compute again service amount before use in calculation
+                production._compute_service_amount()
+
                 msg = "<table><thead><tr><th colspan='100' style='padding-left: 5px; padding-right: 5px;'>"
                 msg += _("Info for calculations lines")
                 msg += "</th></tr>"
@@ -265,6 +268,9 @@ class MrpProduction(models.Model):
                     for col in line:
                         msg += "<td style='padding-left: 5px; padding-right: 5px;'>%s</td>" % col
                     msg += "</tr>"
+                msg += "<tr><td colspan='100' style='padding-left: 5px; padding-right: 5px;'>"
+                msg += _('Additional amount: %s') % production.service_amount
+                msg += "</td></tr>"
                 msg += "</tbody>"
                 msg += "<tfoot><tr><td colspan='100' style='padding-left: 5px; padding-right: 5px;'>"
                 msg += _('Summarize: %s for %s = %s') % (product_qty, amount, amount / product_qty)
@@ -313,6 +319,10 @@ class MrpProduction(models.Model):
             production.write({'service_amount': abs(service_amount)})
 
     @api.multi
+    def _account_entry_move(self):
+        pass
+
+    @api.multi
     def post_inventory(self):
         # check for service cost
         for record in self:
@@ -324,7 +334,7 @@ class MrpProduction(models.Model):
                 move.product_uom_qty = move.quantity_done
             for move in moves_to_do:
                 move._account_entry_move()
-
+            record._account_entry_move()
         # this is only to populate raw materials
         return super(MrpProduction, self).post_inventory()
 
@@ -370,6 +380,7 @@ class MrpProduction(models.Model):
                 move.with_context(dict(self._context,
                                        rebuld_try=True,
                                        force_accounting_date=production.date_finished)).rebuild_account_move()
+            production._account_entry_move()
 
     @api.multi
     def open_view_consumptions(self):

@@ -53,11 +53,6 @@
                         </field>
                     </page>
                 </xpath>
-                <xpath expr="//header" position="inside">
-                    <button type="action"
-                            name="%(mrp_bom_multi.action_wizard_mrp_location_change_inside)d"
-                            string="Change location" class="btn-primary" attrs="{'invisible': ['|', ('state', 'in', ('done','cancel')), ('id', '=', False)]}"/>
-                </xpath>
             </field>
         </record>
         <record id="view_mrp_production_filter" model="ir.ui.view">
@@ -73,6 +68,7 @@
 		-->
                 <field name="name" position="after">
                     <field name="sale_id" string="Sales" filter_domain="[('sale_id','ilike',self)]"/>
+                    <field name="product_tmpl_id" string="Product Template" filter_domain="[('product_tmpl_id','ilike',self)]"/>
                 </field>
                 <xpath expr="//group" position="inside">
                     <filter string="Location for materials" domain="[]" context="{'group_by':'location_src_id'}"/>

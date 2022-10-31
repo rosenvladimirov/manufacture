@@ -18,7 +18,7 @@ class ProcurementRule(models.Model):
             ('product_id', '=', vals.get('product_id')),
             ('picking_type_id', '=', vals.get('picking_type_id')),
             ('bom_id', '=', vals.get('bom_id', False)),
-            ('routing_id', '=', vals.get('routing_id', False)),
+            # ('routing_id', '=', vals.get('routing_id', False)),
             ('company_id', '=', vals.get('company_id', False)),
             ('location_dest_id', '=', vals.get('location_dest_id', False)),
         ]
@@ -78,7 +78,7 @@ class ProcurementRule(models.Model):
                     and bom_line[0].mrp_multi_bom_id.id in product_id.bom_ids.ids:
                 bom_id = bom_line[0].mrp_multi_bom_id
             else:
-                bom_id = product_id.bom_ids and product_id.bom_ids[0] or False
+                bom_id = product_id.bom_ids and product_id.bom_ids[-1] or False
             if bom_id and bom_id.routing_id.operation_ids:
                 routing_id = bom_id.routing_id.id
             else:
@@ -107,8 +107,9 @@ class ProcurementRule(models.Model):
                 })
             domain = self._get_domain_for_merge(domain_values)
             for_merge = self.env['mrp.production.merge'].search(domain)
-            _logger.info("FOR MERGE %s" % for_merge)
-            if for_merge:
+            # for_merge = for_merge.filtered(lambda r: r.production_id.state == 'confirmed')
+            _logger.info("FOR MERGE %s:%s" % (for_merge, for_merge and for_merge[0].production_id.state or 'none'))
+            if for_merge and for_merge[0].production_id.state == 'confirmed':
                 production = for_merge[0].production_id
                 production.sale_line_ids |= sale_line_ids
                 update_qty_wizard = self.env['change.production.qty'].create({

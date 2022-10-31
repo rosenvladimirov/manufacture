@@ -12,8 +12,12 @@
     'depends': [
         'mrp',
         'stock',
+        'sale',
+        'sale_stock',
         'barcode_mrp_workorder',
         'mrp_bom_multi',
+        'stock_quant_manual_assign_mrp',
+        "l10n_bg_extend_locations",
     ],
     'data': [
         'wizard/stock_move_location.xml',

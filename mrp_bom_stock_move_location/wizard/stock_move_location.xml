@@ -36,10 +36,6 @@
                 <field name="bom_ids" widget="many2many_tags" nolabel="1" invisible="1" readonly="1"/>
                 <field name="bom_line_ids" nolabel="1" invisible="1"/>
             </group>
-<!--            <group name="button" invisible="context.get('origin_location_disable', False)">-->
-<!--                <button name="add_lines" string="Add all" type="object" class="btn-primary"/>-->
-<!--                <button name="clear_lines" string="Clear all" type="object" class="btn-primary"/>-->
-<!--            </group>-->
             <group name="lines">
                 <field name="stock_move_location_line_ids" nolabel="1" widget="one2many_list" mode="tree,kanban">
                     <tree string="Inventory Details" editable="bottom" decoration-info="product_uom_qty != max_quantity"

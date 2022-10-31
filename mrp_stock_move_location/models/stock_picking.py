@@ -24,6 +24,7 @@ class Picking(models.Model):
     @api.multi
     def mrp_action_assign(self):
         for record in self:
-            for production in record.production_ids:
-                production.action_assign()
+            if record.state == 'done':
+                for production in record.production_ids:
+                    production.action_assign()
         return True

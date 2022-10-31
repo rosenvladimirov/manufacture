@@ -31,7 +31,7 @@ class StockMove(models.Model):
             move_raw_ids = production_id.move_raw_ids.filtered(lambda r: r.product_id == self.product_id)
             used_lots = move_raw_ids.mapped('move_line_ids').mapped('lot_id')
             stock_move_lines_ids = production_id.stock_move_lines_ids. \
-                filtered(lambda r: r.product_id == self.product_id and r.lot_id.id not in used_lots.ids).\
+                filtered(lambda r: r.product_id == self.product_id and r.lot_id.id not in used_lots.ids). \
                 sorted(lambda r: "%s-%s" % (r.product_id.id, r.lot_id.name))
             taken_quantity = 0.0
             need_current = self.product_uom_qty
@@ -98,9 +98,25 @@ class StockMove(models.Model):
                         move.state = 'partially_available'
                     if move.reserved_availability == 0:
                         move.state = 'confirmed'
-                    _logger.info("MOVE FORWARD TO ASSIGN %s:%s:%s" % (
-                        move.product_id.display_name, move.product_uom_qty - move.reserved_availability, move.state))
+                    # _logger.info("MOVE FORWARD TO ASSIGN %s:%s:%s" % (
+                    #     move.product_id.display_name, move.product_uom_qty - move.reserved_availability, move.state))
             super(StockMove, move)._action_assign()
+
+    @api.model
+    def create(self, vals):
+        production_ids = False
+        if 'production_ids' in vals and 'group_id' in vals:
+            procurement_id = self.env['procurement.group'].browse(vals['group_id'])
+            if len(procurement_id.production_ids.ids) > 0:
+                production_ids = vals['production_ids']
+                vals.pop('production_ids')
+        res = super(StockMove, self).create(vals)
+        if production_ids and res:
+            res.write({
+                "production_ids": production_ids,
+            })
+            _logger.info("RES and VALS %s:%s" % (res, vals))
+        return res
 
 
 class StockMoveLine(models.Model):
@@ -130,3 +146,25 @@ class StockMoveLine(models.Model):
             if record.move_id and record.move_id.production_ids and not record.production_ids:
                 vals['production_ids'] = [(6, False, record.move_id.production_ids.ids)]
         return super(StockMoveLine, self).write(vals)
+
+
+class ProcurementGroup(models.Model):
+    _inherit = 'procurement.group'
+
+    production_ids = fields.Many2many('mrp.production', string='Mrp Production')
+    location_dest_id = fields.Many2one('stock.location', 'Destination Location')
+
+
+class ProcurementRule(models.Model):
+    _inherit = 'procurement.rule'
+
+    def _get_stock_move_values(self, product_id, product_qty, product_uom, location_id, name, origin, values, group_id):
+        result = super(ProcurementRule, self)._get_stock_move_values(product_id, product_qty, product_uom, location_id, name, origin, values, group_id)
+        _logger.info("GROUP %s" % group_id)
+        group = self.env['procurement.group'].browse(group_id)
+        if group.location_dest_id:
+            result['location_dest_id'] = group.location_dest_id.id
+        if len(group.production_ids.ids) > 0:
+            result['production_ids'] = [(6, False, group.production_ids.ids)]
+        _logger.info("RESULT and VALUES %s:%s" % (result, values))
+        return result

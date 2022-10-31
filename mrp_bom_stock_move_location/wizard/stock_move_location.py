@@ -15,7 +15,7 @@ _logger = logging.getLogger(__name__)
 class BOMStockMoveLocationWizard(models.TransientModel):
     _name = "wiz.bom.stock.move.location"
     _description = "Wizard for create picking from product boms"
-    _inherit = ['multi.step.wizard.mixin']
+    # _inherit = ['multi.step.wizard.mixin']
 
     @api.multi
     def _get_default_picking_type_id(self):
@@ -150,7 +150,7 @@ class BOMStockMoveLocationWizard(models.TransientModel):
             if not bom:
                 bom = self.env['mrp.bom']._bom_find(product_tmpl=product.product_tmpl_id, company_id=company_id.id)
             new_bom_ids |= bom
-            _logger.info("BOM %s" % bom.product_tmpl_id)
+            # _logger.info("BOM %s" % bom.product_tmpl_id)
             factor = product.uom_id._compute_quantity(1.0, bom.product_uom_id) / bom.product_qty
             boms, exploded_lines = bom.explode(product, factor, picking_type=bom.picking_type_id)
             # bom_raw_ids = bom.mapped('bom_line_ids')
@@ -174,7 +174,7 @@ class BOMStockMoveLocationWizard(models.TransientModel):
                     'bom_line_id': bom_line.id,
                 })
                 # new_move.product_uom_qty = sum_moves
-                _logger.info("LINE %s" % new_move)
+                # _logger.info("LINE %s" % new_move)
                 move_new_ids |= new_move
         move_raw_ids |= move_new_ids
         for move in move_raw_ids:

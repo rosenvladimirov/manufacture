@@ -69,7 +69,11 @@ class MrpStockMoveLocationWizardLine(models.TransientModel):
         digits=dp.get_precision('Product Unit of Measure'),
     )
     total_quantity = fields.Float(
-        string="Total Quantity to move",
+        string="Total Avalibity Quantity in destination location",
+        digits=dp.get_precision('Product Unit of Measure'),
+    )
+    all_wh_total_quantity = fields.Float(
+        string="Total Avalibity Quantity in all Warehouse",
         digits=dp.get_precision('Product Unit of Measure'),
     )
     product_uom_qty = fields.Float(
@@ -218,7 +222,7 @@ class MrpStockMoveLocationWizardLine(models.TransientModel):
     @api.multi
     def _get_move_line_values(self, picking, move):
         self.ensure_one()
-        qty_todo, qty_done, exclude_product_uom_qty = self._get_available_quantity()
+        qty_todo, qty_done, total_quantity = self._get_available_quantity()
         return {
             "product_id": self.product_id.id,
             "lot_id": self.lot_id.id,
@@ -226,12 +230,12 @@ class MrpStockMoveLocationWizardLine(models.TransientModel):
             "location_dest_id": self.location_dest_id.id,
             "owner_id": self.owner_id.id,
             'package_id': self.package_id.id,
-            "product_uom_qty": qty_todo,
+            "product_uom_qty": qty_done,
             "qty_done": qty_done,
             "product_uom_id": self.product_uom.id,
             "picking_id": picking.id,
             "move_id": move.id,
-            "exclude_product_uom_qty": exclude_product_uom_qty,
+            # "exclude_product_uom_qty": exclude_product_uom_qty,
         }
 
     def _get_available_quantity(self):
@@ -261,7 +265,7 @@ class MrpStockMoveLocationWizardLine(models.TransientModel):
             return 0, 0, 0
         rounding = self.product_uom.rounding
         available_qty_lt_move_qty = self._compare(
-            available_qty, self.real_product_uom_qty, rounding) == -1
+            available_qty, self.product_uom_qty - self.exclude_product_uom_qty, rounding) == -1
         if available_qty_lt_move_qty:
             return self.product_uom_qty, self.real_product_uom_qty, available_qty
-        return 0, self.real_product_uom_qty, available_qty
+        return 0, self.product_uom_qty - self.exclude_product_uom_qty, available_qty

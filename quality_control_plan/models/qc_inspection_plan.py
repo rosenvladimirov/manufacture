@@ -45,7 +45,7 @@ class QcInspection(models.Model):
         else:
             partner_id = False
 
-        new_record.plan_id, new_record.qty_checked = self.get_plan_solutions(values['qty'], product_id, partner_id, False)
+        new_record.plan_id, new_record.qty_checked = self.get_plan_solutions(values.get('qty', 0.0), product_id, partner_id, False)
         return new_record
 
     @api.model

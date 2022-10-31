@@ -32,7 +32,7 @@
                         </tree>
                     </field>
                 </group>
-                <group>
+                <group name="other">
                     <field name="show_mrp_attributes" invisible="1"/>
                     <field name="routing_id" invisible="1"/>
                     <field name="operation_id" domain="[('routing_id', '=', routing_id)]"/>

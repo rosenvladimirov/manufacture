@@ -192,6 +192,8 @@ class BomManageVariant(models.TransientModel):
         lines = []
         for value_x in line_x:
             for value_y in line_y and line_y or [False]:
+                if not value_y:
+                    continue
                 # _logger.info("SERVE col:row %s in %s:%s in %s" % (value_x, col_values_ids, value_y, row_values_ids))
                 product = self._get_product_variant(template, self.mrp_product_attribute_ids, value_x, value_y)
                 if not product:

@@ -51,10 +51,11 @@ class MrpWorkorder(models.Model):
             production = workorder.production_id
             workorder.finished_move_line_ids = production.move_finished_ids.mapped('move_line_ids')
 
-    def action_open_wizard_view_stock_picking_add_product(self):
-        action = self.env.ref('mrp_bom_losses.act_open_wizard_view_stock_picking_add_product').read()[0]
-        action['context'] = {'default_workorder_id': self.id}
-        return action
+    # moved in barcode_mrp_workorder
+    # def action_open_wizard_view_stock_picking_add_product(self):
+    #     action = self.env.ref('mrp_bom_losses.act_open_wizard_view_stock_picking_add_product').read()[0]
+    #     action['context'] = {'default_workorder_id': self.id}
+    #     return action
 
     def _generate_lot_ids(self):
         super(MrpWorkorder, self)._generate_lot_ids()

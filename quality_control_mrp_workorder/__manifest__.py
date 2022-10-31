@@ -20,6 +20,7 @@
         "quality_control",
         "quality_control_stock",
         "quality_control_mrp",
+        "quality_control_plan",
         "mrp",
     ],
     "data": [

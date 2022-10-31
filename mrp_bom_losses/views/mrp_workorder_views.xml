@@ -16,15 +16,16 @@
             <xpath expr="//field[@name='active_move_line_ids']/tree/field[@name='qty_done']" position="before">
                 <field name="progress" widget="progressbar" options="{'current_value': 'used_special_qty', 'max_value': 'special_qty', 'editable': false}"/>
             </xpath>
-            <xpath expr="//div[@name='button_box']" position="inside">
-                <button name="action_open_wizard_view_stock_picking_add_product"
-                        type="object"
-                        string="Add product"
-                        class="oe_stat_button"
-                        icon="fa fa-rocket"
-                        context="{'default_workorder_id': active_id}"
-                        attrs="{'invisible': ['|', '|', '|', ('is_produced', '=', True), ('working_state', '=', 'blocked'), ('state', '!=', 'progress'), ('is_user_working', '=', False)]}"/>
-            </xpath>
+<!--            moved in barcode_mrp_workorder -->
+<!--            <xpath expr="//div[@name='button_box']" position="inside">-->
+<!--                <button name="action_open_wizard_view_stock_picking_add_product"-->
+<!--                        type="object"-->
+<!--                        string="Add product"-->
+<!--                        class="oe_stat_button"-->
+<!--                        icon="fa fa-rocket"-->
+<!--                        context="{'default_workorder_id': active_id}"-->
+<!--                        attrs="{'invisible': ['|', '|', '|', ('is_produced', '=', True), ('working_state', '=', 'blocked'), ('state', '!=', 'progress'), ('is_user_working', '=', False)]}"/>-->
+<!--            </xpath>-->
             <xpath expr="//notebook" position="inside">
                 <page name="overview" string="Production overview">
                     <separator name="finished" string="Finished products" attrs="{'invisible': [('finished_move_line_ids', '=', [])]}"/>

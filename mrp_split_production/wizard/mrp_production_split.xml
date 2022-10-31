@@ -39,6 +39,7 @@
                         <field name="location_dest_id"  domain="[('usage','=','internal')]" attrs="{'invisible': [('state', 'not in', ['split', 'location'])]}" options="{'no_create': True}"/>
                         <field name="date_planned_start" attrs="{'invisible': [('state', '!=', 'dates')]}"/>
                         <field name="date_planned_finished" attrs="{'invisible': [('state', '!=', 'dates')]}"/>
+                        <field name="force_mark_as_done" attrs="{'invisible': [('state', '!=', 'produce')]}"/>
                     </group>
                     <group string="Productions" invisible="1">
                         <field name="production_ids" widget="many2many_tags" nolabel="1" invisible="1"/>

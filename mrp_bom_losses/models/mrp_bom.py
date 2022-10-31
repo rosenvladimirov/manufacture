@@ -59,6 +59,7 @@ class MrpBom(models.Model):
             recStack[v] = False
             return False
 
+        manufacture_route = self.env.ref('mrp.route_warehouse0_manufacture', raise_if_not_found=False)
         boms_done = [(self, {'qty': quantity, 'product': product, 'original_qty': quantity, 'parent_line': False})]
         lines_done = []
         V |= set([product.product_tmpl_id.id])
@@ -72,9 +73,8 @@ class MrpBom(models.Model):
         while bom_lines:
             current_line, current_product, current_qty, parent_line = bom_lines[0]
             bom_lines = bom_lines[1:]
-
-            variant_product = (
-                                      current_line.use_master and current_line.type == 'phantom') and master_product or current_product
+            variant_product = \
+                (current_line.use_master and current_line.type == 'phantom') and master_product or current_product
             if current_line._skip_bom_line(variant_product):
                 if current_line.use_master:
                     raise UserError(_(
@@ -91,14 +91,22 @@ class MrpBom(models.Model):
                         current_line.product_id = child_product
                         break
 
-            # _logger.info("BOM LINE %s=>%s" % (variant_product.display_name, bom_product.display_name))
+            _logger.info("BOM LINE %s=>%s" % (variant_product.display_name, bom_product.display_name))
             bom_picking_type = self.picking_type_id
             if current_line.block_fallow or self._context.get('block_fallow', False):
                 bom_picking_type = False
                 picking_type = False
+
+            if manufacture_route in bom_product.route_ids and len(bom_product.bom_ids.ids) > 0:
+                # if len(bom_product.bom_ids.ids) == 0:
+                #     raise UserError(_('The manufacturing product %s is not have The any BOM\'s') % bom_product.display_name)
+                force_phantom = self._context.get('force_phantom', False)
+            else:
+                force_phantom = False
+
             bom = self._bom_find(product=bom_product, picking_type=picking_type or bom_picking_type,
                                  company_id=self.company_id.id)
-            if bom.type == 'phantom' or current_line.type == 'phantom':
+            if bom.type == 'phantom' or current_line.type == 'phantom' or force_phantom:
                 product_qty = bom.product_qty == 0.0 and 1.0 or bom.product_qty
                 converted_line_quantity = current_line.product_uom_id._compute_quantity(line_quantity / product_qty,
                                                                                         bom.product_uom_id)

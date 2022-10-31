@@ -84,6 +84,9 @@ class MrpStockMoveLocationWizard(models.TransientModel):
         string="Excluded Pickings",
         comodel_name="stock.picking",
     )
+    force_sale_order = fields.Boolean('Force sale order', help='If checked it, the system will create a sale order, '
+                                                               'when work with Subcontractor, is needed to make '
+                                                               'Commercial invoice')
 
     @api.depends('edit_locations')
     def _compute_readonly_locations(self):
@@ -208,8 +211,8 @@ class MrpStockMoveLocationWizard(models.TransientModel):
             'warehouse_id': source_location.get_warehouse().id,
             'unit_factor': move_line.unit_factor,
             'production_ids': productions and [(6, False, productions.ids)] or False,
-            'exclude_product_uom_qty': available_quantity,
-            'total_quantity': total_quantity,
+            'total_quantity': available_quantity,
+            'all_wh_total_quantity': total_quantity,
         }
 
     @api.onchange('origin_location_id')
@@ -249,9 +252,9 @@ class MrpStockMoveLocationWizard(models.TransientModel):
             res = {'domain': {'owner_id': []}}
         for line in self.stock_move_location_line_ids:
             line.location_dest_id = self.destination_location_id
-            qty_todo, qty_done, exclude_product_uom_qty = line._get_available_quantity()
+            qty_todo, qty_done, available_qty = line._get_available_quantity()
             line.max_quantity = qty_todo
-            line.exclude_product_uom_qty = exclude_product_uom_qty
+            line.total_quantity = available_qty
         return res
 
     @api.onchange('owner_id')
@@ -262,18 +265,139 @@ class MrpStockMoveLocationWizard(models.TransientModel):
     @api.onchange('exclude_picking_ids')
     def _onchange_exclude_picking_ids(self):
         if len(self.exclude_picking_ids.ids) > 0:
-            move_ids = self.exclude_picking_ids.mapped('move_line_ids')
+            move_ids = self.exclude_picking_ids.mapped('move_lines')
             for group_id, lines in groupby(move_ids.sorted(lambda r: r.product_id.id), lambda r: r.product_id):
                 exclude_lines = list(lines)
                 stock_move_location_line_ids = self.stock_move_location_line_ids.\
                     filtered(lambda r: r.product_id == group_id)
-                qty = sum([x.ordered_qty for x in exclude_lines])
+                quantity_done = product_oum_qty = 0.0
+                for line in exclude_lines:
+                    quantity_done += line.quantity_done
+                    product_oum_qty += line.product_uom_qty
                 stock_move_location_line_ids.update({
-                    'exclude_product_uom_qty': qty,
+                    'exclude_product_uom_qty': quantity_done > 0 and quantity_done or product_oum_qty,
                 })
 
     def _get_locations_domain(self):
         return [('usage', '=', 'internal')]
+
+    def _create_sale_order(self):
+        partner_id = self.destination_location_id.out_partner_id
+        addr = partner_id.address_get(['delivery', 'invoice'])
+        values = {
+            'partner_id': self.destination_location_id.out_partner_id.id,
+            'pricelist_id': partner_id.property_product_pricelist and partner_id.property_product_pricelist.id or False,
+            'payment_term_id': partner_id.property_payment_term_id and partner_id.property_payment_term_id.id or False,
+            'partner_invoice_id': addr['invoice'],
+            'partner_shipping_id': addr['delivery'],
+            'user_id': partner_id.user_id.id or self.env.uid
+        }
+        if self.env['ir.config_parameter'].sudo().get_param('sale.use_sale_note') and self.env.user.company_id.sale_note:
+            values['note'] = self.with_context(lang=partner_id.lang).env.user.company_id.sale_note
+
+        if partner_id.team_id:
+            values['team_id'] = partner_id.team_id.id
+        return values
+
+    @api.multi
+    def _create_sale_order_lines(self, sale_order):
+        self.ensure_one()
+        groups = self.group_lines()
+        sale_order_lines = self.env["sale.order.line"]
+        for lines in groups.values():
+            sale_order_line = self._create_sale_order_line(sale_order, lines)
+            sale_order_lines |= sale_order_line
+        return sale_order_lines
+
+    @api.multi
+    def _create_sale_order_line(self, sale_order, lines):
+        self.ensure_one()
+        sale_order_line = self.env["sale.order.line"].create(
+            self._get_sale_order_line_values(sale_order, lines),
+        )
+        return sale_order_line
+
+    @api.model
+    def get_currency_amount(self, order, amount):
+        if order.currency_id != order.company_id.currency_id:
+            amount = order.company_id.currency_id.with_context(date=order.create_date). \
+                compute(amount, order.pricelist_id.currency_id, round=False)
+        return amount
+
+    @api.model
+    def get_unit_price(self, product_id, production_id):
+        domain = [('product_id', '=', product_id.id)]
+        if production_id:
+            analytic_account_id = production_id.analytic_account_id
+            domain.append(('account_analytic_id', '=', analytic_account_id.id))
+        purchase_id = self.env['purchase.order.line'].search(domain, order='date_planned DESC', limit=1)
+
+        if purchase_id:
+            price_unit = purchase_id.price_unit
+            order = purchase_id.order_id
+            if purchase_id.taxes_id:
+                price_unit = purchase_id.taxes_id.with_context(round=False).compute_all(
+                    price_unit, currency=purchase_id.order_id.currency_id, quantity=1.0, product=purchase_id.product_id,
+                    partner=purchase_id.order_id.partner_id
+                )['total_excluded']
+            if purchase_id.product_uom.id != purchase_id.product_id.uom_id.id:
+                price_unit *= purchase_id.product_uom.factor / purchase_id.product_id.uom_id.factor
+            if order.currency_id != order.company_id.currency_id:
+                price_unit = order.currency_id.with_context(date=order.date_approve).\
+                    compute(price_unit, order.company_id.currency_id, round=False)
+        else:
+            price_unit = product_id.standard_price
+        return price_unit
+
+    def _get_sale_order_line_values(self, sale_order, lines):
+        # locations are same for the products
+        # location_from_id = lines[0].origin_location_id.id
+        # location_to_id = lines[0].destination_location_id.id
+        product = lines[0].product_id
+        product_uom_id = lines[0].product_uom.id
+        production_id = lines[0].raw_material_production_id
+        qty = sum([x.product_uom_qty - x.exclude_product_uom_qty for x in lines])
+        product = product.with_context(
+            lang=sale_order.partner_id.lang,
+            partner=sale_order.partner_id.id,
+            quantity=qty,
+            date=sale_order.date_order,
+            pricelist=sale_order.pricelist_id.id,
+            uom=product_uom_id
+        )
+        name = product.name_get()[0][1]
+        if product.description_sale:
+            name += '\n' + product.description_sale
+
+        fpos = sale_order.fiscal_position_id or sale_order.partner_id.property_account_position_id
+        # If company_id is set, always filter taxes by the company
+        taxes = product.taxes_id.filtered(lambda r: not sale_order.company_id or r.company_id == sale_order.company_id)
+        tax_id = fpos.map_tax(taxes, product, sale_order.partner_shipping_id) if fpos else taxes
+        price_unit = self.get_unit_price(product, production_id)
+        price_unit = self.get_currency_amount(sale_order, price_unit)
+        analytic_account_id = production_id.analytic_account_id
+        if analytic_account_id != sale_order.analytic_account_id:
+            sale_order.analytic_account_id = analytic_account_id
+        group_id = sale_order.procurement_group_id
+        if not group_id:
+            group_id = self.env['procurement.group'].create({
+                'name': sale_order.name,
+                'move_type': sale_order.picking_policy,
+                'sale_id': sale_order.id,
+                'partner_id': sale_order.partner_shipping_id.id,
+                'production_ids': [(6, False, self.production_ids.ids)],
+                'location_dest_id': self.destination_location_id.id,
+            })
+            sale_order.procurement_group_id = group_id
+        return {
+            "name": name,
+            "product_id": product.id,
+            "product_uom": product_uom_id,
+            "product_uom_qty": qty,
+            "order_id": sale_order.id,
+            "price_unit": price_unit,
+            "tax_id": [(6, False, tax_id.ids)],
+        }
 
     def _create_picking(self):
         name = {}
@@ -324,7 +448,7 @@ class MrpStockMoveLocationWizard(models.TransientModel):
         product = lines[0].product_id
         product_uom_id = lines[0].product_uom.id
         production_ids = self.production_ids
-        qty = sum([x.real_product_uom_qty for x in lines])
+        qty = sum([x.product_uom_qty - x.exclude_product_uom_qty for x in lines])
         return {
             "name": product.display_name,
             "location_id": location_from_id,
@@ -335,6 +459,7 @@ class MrpStockMoveLocationWizard(models.TransientModel):
             "product_uom_qty": qty,
             "picking_id": picking.id,
             # "location_move": True,
+            'procure_method': 'make_to_stock',
             "production_ids": production_ids and [(6, False, production_ids.ids)] or False,
         }
 
@@ -348,7 +473,9 @@ class MrpStockMoveLocationWizard(models.TransientModel):
             for line in lines:
                 line.create_move_lines(picking, move)
                 move._update_reserved_quantity(
-                    line.product_uom_qty, line.max_quantity, line.origin_location_id,
+                    line.product_uom_qty - lines.exclude_product_uom_qty,
+                    line.max_quantity,
+                    line.origin_location_id,
                     lot_id=line.lot_id, package_id=line.package_id,
                     owner_id=line.owner_id and line.owner_id or line.owner_id, strict=True
                 )
@@ -362,20 +489,47 @@ class MrpStockMoveLocationWizard(models.TransientModel):
     @api.multi
     def action_move_location(self):
         self.ensure_one()
-        picking = self._create_picking()
-        self._create_moves(picking)
-        picking.action_confirm()
-        picking.with_context(dict(self._context, block_putaway_strategy=True)).action_assign()
-        if any([x for x in self.stock_move_location_line_ids if x.package_id]):
-            self._action_move_location(picking)
-        self.picking_id = picking
-        if self.exclude_picking_ids:
-            for line in self.exclude_picking_ids:
-                line.write({
-                    'production_ids': [(6, False, list(set(line.production_ids.ids + self.production_ids.ids)))],
-                })
+        if self.force_sale_order:
+            if self.destination_location_id.out_partner_id:
+                sale_order_values = self._create_sale_order()
+                sale_order = self.env['sale.order'].create(sale_order_values)
+                self._create_sale_order_lines(sale_order)
+                # for line in sale_order.order_line:
+                #     if sale_order.pricelist_id and sale_order.partner_id:
+                #         price_unit = self.env['account.tax']._fix_tax_included_price_company(
+                #             line._get_display_price(line.product_id),
+                #             line.product_id.taxes_id,
+                #             line.tax_id,
+                #             sale_order.company_id)
+                #     else:
+                #         price_unit = line._get_display_price(line.product_id)
+                #     line.price_unit = price_unit
+                return self._get_sale_order_action(sale_order.id)
+        else:
+            picking = self._create_picking()
+            self._create_moves(picking)
+            picking.action_confirm()
+            picking.with_context(dict(self._context, block_putaway_strategy=True)).action_assign()
+            if any([x for x in self.stock_move_location_line_ids if x.package_id]):
+                self._action_move_location(picking)
+            self.picking_id = picking
+            if self.exclude_picking_ids:
+                for line in self.exclude_picking_ids:
+                    line.write({
+                        'production_ids': [(6, False, list(set(line.production_ids.ids + self.production_ids.ids)))],
+                    })
 
-        return self._get_picking_action(picking.id)
+            return self._get_picking_action(picking.id)
+
+    def _get_sale_order_action(self, sale_order_id):
+        action = self.env.ref("sale.action_orders").read()[0]
+        form_view = self.env.ref("sale.view_order_form").id
+        action.update({
+            "view_mode": "form",
+            "views": [(form_view, "form")],
+            "res_id": sale_order_id,
+        })
+        return action
 
     def _get_picking_action(self, pickinig_id):
         action = self.env.ref("stock.action_picking_tree_all").read()[0]

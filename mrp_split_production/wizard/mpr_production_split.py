@@ -72,6 +72,7 @@ class MrpSplitProductionWizard(models.TransientModel):
         digits=dp.get_precision('Product Unit of Measure'),
         compute='_compute_rest',
     )
+    force_mark_as_done = fields.Boolean('Force mark as done')
 
     @api.model
     def _selection_get_states(self):
@@ -137,7 +138,7 @@ class MrpSplitProductionWizard(models.TransientModel):
             if value_ids or system_all:
                 mrp_product_attribute_ids = value_ids
                 for value in system_all:
-                    attribute_line_ids = record.mrp_product_tmpl_id.\
+                    attribute_line_ids = record.mrp_product_tmpl_id. \
                         attribute_line_ids.filtered(lambda r: r.attribute_id == value.attribute_id)
                     if attribute_line_ids:
                         for value_id in attribute_line_ids.mapped('value_ids'):
@@ -145,10 +146,10 @@ class MrpSplitProductionWizard(models.TransientModel):
                 production_ids = record.production_line_ids.mapped('production_id')
                 _logger.info('CHECK VALUES 1 %s' % list(set(mrp_product_attribute_ids)))
                 if record.mrp_product_tmpl_id:
-                    production_ids = production_ids.\
+                    production_ids = production_ids. \
                         filtered(lambda r: r.product_id.product_tmpl_id == record.mrp_product_tmpl_id)
                 _logger.info('CHECK VALUES 2 %s' % production_ids)
-                production_ids = production_ids.\
+                production_ids = production_ids. \
                     filtered(lambda r: set(r.product_id.attribute_value_ids.ids) & set(mrp_product_attribute_ids.ids))
                 _logger.info('CHECK VALUES 3 %s' % production_ids)
                 if production_ids:
@@ -342,6 +343,19 @@ class MrpSplitProductionWizard(models.TransientModel):
             for line in record.production_line_ids:
                 line.production_id.location_src_id = line.location_src_id
                 line.production_id.location_dest_id = line.location_dest_id
+                for move_id in line.production_id.move_raw_ids:
+                    move_id.location_id = line.location_src_id
+                    for move_line_id in move_id.move_line_ids:
+                        move_line_id.location_id = line.location_src_id
+                for move_id in line.production_id.move_finished_ids:
+                    move_id.location_dest_id = line.location_dest_id
+                    for move_line_id in move_id.move_line_ids:
+                        move_line_id.location_dest_id = line.location_dest_id
+                for stock_move_line_id in line.production_id.stock_move_lines_ids. \
+                        filtered(lambda r: r.state not in ['done', 'cancel']
+                                           and r.location_dest_id != line.location_src_id):
+                    stock_move_line_id.location_dest_id = line.location_src_id
+                    stock_move_line_id.picking_id.location_dest_id = line.location_src_id
 
     @api.multi
     def action_change_location_production(self):
@@ -423,16 +437,30 @@ class MrpSplitProductionWizard(models.TransientModel):
         for record in self:
             production_produce_ids = self.env['mrp.production']
             for line in record.production_line_ids:
+                production_produce_ids |= line.production_id
+            for picking_id in production_produce_ids.mapped('picking_move_ids').filtered(lambda r: r.state == 'done'):
+                picking_id.mrp_action_assign()
+            production_produce_ids = self.env['mrp.production']
+            for line in record.production_line_ids:
                 production = line.production_id
-                produce_wizard = self.env['wiz.mrp.workorder.process'].with_context({
-                    # 'active_model': 'mrp.production',
-                    # 'active_id': production.id,
-                    'default_mo_id': production.id,
-                    # 'default_product_qty': line.part,
-                }).create({})
-                produce_wizard.action_process_workorder()
-                if production.state != 'done':
-                    production_produce_ids |= production
+                if production.check_to_done \
+                        and (not any([x for x in production.move_raw_ids if x.product_uom_qty != x.quantity_done])
+                             or record.force_mark_as_done):
+                    try:
+                        production.button_mark_done()
+                    except ValueError:
+                        _logger.info(_('Error when validate production order'))
+                else:
+                    produce_wizard = self.env['wiz.mrp.workorder.process'].with_context({
+                        # 'active_model': 'mrp.production',
+                        # 'active_id': production.id,
+                        'default_mo_id': production.id,
+                        'force_mark_as_done': record.force_mark_as_done,
+                        # 'default_product_qty': line.part,
+                    }).create({})
+                    produce_wizard.action_process_workorder()
+                    if production.state != 'done':
+                        production_produce_ids |= production
 
             action_ref = self.env.ref('mrp.mrp_production_action')
             if not action_ref or not production_produce_ids:

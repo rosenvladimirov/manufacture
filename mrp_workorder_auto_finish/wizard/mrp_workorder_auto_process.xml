@@ -10,6 +10,7 @@
                 <form string="Process production order">
                     <group>
                         <field name="product_qty"/>
+                        <field name="force_mark_as_done"/>
                         <field name="mo_id" invisible="1"/>
                     </group>
                     <field name="production_line_ids" nolabel="1">
