@@ -112,7 +112,7 @@ class SaleStockMoveLocationWizard(models.TransientModel):
         string='Company',
     )
     create_order_point = fields.Boolean('Direct order point', default=True)
-    create_order_point_semi = fields.Boolean('Direct order point semi-product', default=True)
+    # create_order_point_semi = fields.Boolean('Direct order point semi-product', default=True)
 
     @api.depends('edit_locations')
     def _compute_readonly_locations(self):
@@ -123,6 +123,9 @@ class SaleStockMoveLocationWizard(models.TransientModel):
                 rec.origin_location_disable = True
                 rec.destination_location_disable = True
                 rec.destination_owner_disable = True
+
+    def sale_order_values(self, line):
+        return {}
 
     @api.model
     def default_get(self, fields_list):
@@ -180,12 +183,14 @@ class SaleStockMoveLocationWizard(models.TransientModel):
                 if not bom:
                     continue
             new_bom_ids |= bom
-            sale_order_lines.append((0, False, {
+            sale_order_values = self.sale_order_values(line)
+            sale_order_values.update({
                 'bom_id': bom.id,
                 'sale_order_line_id': line.id,
                 'product_uom_qty': line.product_uom_qty,
                 'product_id': line.product_id.id,
-            }))
+            })
+            sale_order_lines.append((0, False, sale_order_values))
             # _logger.info("BOM %s" % bom.product_tmpl_id.display_name)
             factor = product.uom_id._compute_quantity(1.0, bom.product_uom_id) / bom.product_qty
             boms, exploded_lines = bom.with_context(dict(self._context, force_phantom=True)).\
@@ -201,7 +206,7 @@ class SaleStockMoveLocationWizard(models.TransientModel):
                         with_context(dict(self._context, main_warehouse_location_id=main_warehouse_location_id)). \
                         _copy_move_line(bom_line,
                                         line_data['qty'],
-                                        line.product_id,
+                                        line,
                                         location_id,
                                         location_dest_id,
                                         company_id)
@@ -220,7 +225,8 @@ class SaleStockMoveLocationWizard(models.TransientModel):
         # _logger.info("RES %s" % res)
         return res
 
-    def _copy_move_line(self, move_line, qty, mrp_product_id, source_location, destination_location, company_id):
+    def _copy_move_line(self, move_line, qty, line, source_location, destination_location, company_id):
+        mrp_product_id = line.product_id
         return {
             'sequence': move_line.sequence,
             'name': mrp_product_id.display_name,
@@ -237,6 +243,7 @@ class SaleStockMoveLocationWizard(models.TransientModel):
             'warehouse_id': source_location.get_warehouse().id,
             'bom_line_id': move_line.id,
             'bom_id': move_line.bom_id.id,
+            'sale_order_line_id': line.id
         }
 
     # @api.multi
@@ -257,35 +264,59 @@ class SaleStockMoveLocationWizard(models.TransientModel):
                 if line.product_type_id.id in self.product_type_ids.ids:
                     self.filtered_move_location_line_ids |= line
                 # _logger.info("LINE %s" % line)
-        else:
-            self.filtered_move_location_line_ids = self.env['wiz.sale.stock.move.location.line']
-            for line in self.stock_move_location_line_ids:
-                self.filtered_move_location_line_ids |= line
+        # else:
+        #     self.filtered_move_location_line_ids = self.env['wiz.sale.stock.move.location.line']
+        #     for line in self.stock_move_location_line_ids:
+        #         self.filtered_move_location_line_ids |= line
 
     @api.onchange('sale_order_line_ids')
     @api.depends('stock_move_location_line_ids')
     def onchange_sale_order_line_ids(self):
         warehouse = self.env['stock.warehouse'].search([('company_id', '=', self.env.user.company_id.id)], limit=1)
         for record in self:
+            # record.stock_move_location_line_ids = self.env['wiz.sale.stock.move.location.line']
             main_warehouse_location_id = len(record.sale_order_line_ids.ids) > 0 and warehouse.lot_stock_id or False
             record.stock_move_location_line_ids = self.env['wiz.sale.stock.move.location.line']
             for line in record.sale_order_line_ids:
                 analytic_account_id = line.sale_order_line_id.order_id.analytic_account_id
-                bom_line_ids = record.bom_line_ids.filtered(lambda r: r.mrp_product_id == line.product_id)
+                bom_line_ids = record.bom_line_ids.\
+                    filtered(lambda r: r.mrp_product_id == line.product_id
+                                       and r.sale_order_line_id == line.sale_order_line_id)
                 record.stock_move_location_line_ids |= record. \
                     with_context(dict(self._context, main_warehouse_location_id=main_warehouse_location_id)). \
-                    _group_product(bom_line_ids, line.product_uom_qty, analytic_account_id=analytic_account_id)
+                    _group_product(bom_line_ids,
+                                   qty_producing=line.product_uom_qty,
+                                   analytic_account_id=analytic_account_id,
+                                   sale_order_line_id=line.sale_order_line_id)
 
             if record.stock_move_location_line_ids:
                 stock_move_location_line_ids = record.stock_move_location_line_ids
-                record.stock_move_location_line_ids = self.env['wiz.sale.stock.move.location.line']
+                # record.stock_move_location_line_ids = self.env['wiz.sale.stock.move.location.line']
                 record.stock_move_location_line_ids = record. \
                     with_context(dict(self._context, main_warehouse_location_id=main_warehouse_location_id)). \
                     _group_product(stock_move_location_line_ids)
                 for line in record.stock_move_location_line_ids:
                     record.filtered_move_location_line_ids |= line
 
-    def _group_product(self, grouping, qty_producing=1.0, analytic_account_id=False):
+    def get_group_values(self, lines, sale_order_line_id=False):
+        # _logger.info("PURCHASE %s" % sale_order_line_id)
+        res = {}
+        if sale_order_line_id:
+            res.update({
+                'sale_order_line_id': sale_order_line_id.id,
+                # 'sale_order_ids': [(6, False, sale_order_line_id.ids)]
+            })
+        if len(lines) > 0 and lines[0]._name == 'wiz.sale.stock.move.location.line':
+            sale_order_ids = self.env['sale.order.line']
+            for line in lines:
+                sale_order_ids |= line.sale_order_line_id
+            if sale_order_ids:
+                res.update({
+                    'sale_order_ids': [(6, False, sale_order_ids.ids)]
+                })
+        return res
+
+    def _group_product(self, grouping, qty_producing=1.0, analytic_account_id=False, sale_order_line_id=False):
         stock_move_location_line_ids = self.env['wiz.sale.stock.move.location.line']
         main_warehouse_location_id = self._context.get('main_warehouse_location_id', False)
         for group, lines in groupby(grouping.sorted(lambda r: r.product_id.id), lambda r: r.product_id):
@@ -325,13 +356,19 @@ class SaleStockMoveLocationWizard(models.TransientModel):
             # _logger.info("LINE %s:%sx%s" % (
             #     new_line.product_id.display_name, [x.product_uom_qty for x in new_lines], qty_producing))
             product_type_id = new_line.product_id.product_tmpl_id.categ_id.get_product_type_id()
-            stock_move_location_line_ids |= self.env['wiz.sale.stock.move.location.line'].new({
+            if not sale_order_line_id and new_line.sale_order_line_id:
+                sale_order_line_id = new_line.sale_order_line_id
+                # _logger.info("PURCHASE GROUPING %s:%s" % (sale_order_line_id, new_line.sale_order_line_id))
+            product_uom_qty = sum([x.product_uom_qty * qty_producing for x in new_lines])
+            values = self.get_group_values(new_lines, sale_order_line_id=sale_order_line_id, )
+            values.update({
                 'product_id': group.id,
-                'product_uom_qty': sum([x.product_uom_qty * qty_producing for x in new_lines]),
+                'product_uom_qty': product_uom_qty,
                 'product_uom': new_line.product_uom.id,
                 'all_wh_total_quantity': all_wh_total_quantity,
                 'exclude_product_uom_qty': available_quantity,
                 'transfers_quantity': transfers_quantity,
+                'max_quantity': product_uom_qty,
                 'sequence': new_line.sequence,
                 'name': new_line.name,
                 'location_id': main_warehouse_location_id and main_warehouse_location_id or self.origin_location_id.id,
@@ -345,7 +382,9 @@ class SaleStockMoveLocationWizard(models.TransientModel):
                 'product_type_id': product_type_id.id,
                 'move_location_wizard_id': self.id,
             })
-            # _logger.info("LINE %s=%sx%s" % (stock_move_location_line_ids[-1].product_id.display_name, qty_producing, stock_move_location_line_ids[-1].product_uom_qty))
+            # _logger.info("GROUP %s\n%s=%s\n%s" % ([x.product_uom_qty for x in new_lines], sale_order_line_id.product_uom_qty, qty_producing, values))
+            stock_move_location_line_ids |= self.env['wiz.sale.stock.move.location.line'].create(values)
+        # _logger.info("NEW LINE %s:%s" % (stock_move_location_line_ids.mapped('purchase_ids'), stock_move_location_line_ids.mapped('sale_order_ids')))
         return stock_move_location_line_ids
 
     @api.onchange('origin_location_id')
@@ -472,6 +511,11 @@ class SaleStockMoveLocationWizard(models.TransientModel):
         self.ensure_one()
         picking._put_in_pack()
 
+    def get_move_location_values(self, lines):
+        if self.create_order_point:
+            pass
+        return {}
+
     @api.multi
     def action_move_location(self):
         self.ensure_one()
@@ -479,35 +523,38 @@ class SaleStockMoveLocationWizard(models.TransientModel):
             [('company_id', '=', self.company_id.id)], limit=1)
         if len(self.production_ids.ids) == 0:
             if self.create_order_point:
-                analytic_account_id = self.env['account.analytic.account']
+                account_analytic_id = self.env['account.analytic.account']
                 for sale_line in self.sale_order_line_ids:
-                    analytic_account_id |= sale_line.sale_order_line_id.order_id.analytic_account_id
-                if len(analytic_account_id.ids) > 1:
-                    analytic_account_id = analytic_account_id[0]
+                    account_analytic_id |= sale_line.sale_order_line_id.order_id.analytic_account_id
+                if len(account_analytic_id.ids) > 1:
+                    account_analytic_id = account_analytic_id[0]
                 name = ', '.join(set([x.sale_order_line_id.order_id.name for x in self.sale_order_line_ids]))
                 procurement_group_id = self.env['procurement.group'].create({
                     'name': name,
                     'move_type': 'direct',
                 })
+                inx = 0
                 groups = self.group_lines()
                 for product_id, lines in groups.items():
                     product = lines[0].product_id
                     qty = sum([x.real_product_uom_qty for x in lines if x.real_product_uom_qty > 0])
                     if qty > 0:
-                        values = {
+                        inx += 1
+                        values = self.get_move_location_values(lines)
+                        values.update({
                             'date_planned': fields.Date.today(),
                             'company_id': self.company_id,
                             'route_ids': product.route_ids,
                             'group_id': procurement_group_id,
                             'warehouse_id': warehouse,
-                            'analytic_account_id': analytic_account_id.id,
-                        }
+                            'account_analytic_id': account_analytic_id.id,
+                        })
                         self.env['procurement.group'].run(product,
                                                           qty,
                                                           product.product_tmpl_id.uom_id,
                                                           warehouse.lot_stock_id,
-                                                          name,
-                                                          name,
+                                                          inx == 1 and name or '',
+                                                          inx == 1 and name or '',
                                                           values)
         else:
             picking = self._create_picking()

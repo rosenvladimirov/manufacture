@@ -145,7 +145,21 @@ class SaleStockMoveLocationWizardLine(models.TransientModel):
     )
     purchase_ids = fields.Many2many(
         comodel_name='purchase.order.line',
-        string='Purchase order line'
+        string='Purchase order line',
+        relation='wiz_sale_purchase_line',
+        column1='wiz_line_id',
+        column2='purchase_line_id',
+    )
+    sale_order_line_id = fields.Many2one(
+        comodel_name='sale.order.line',
+        string='Sale order line',
+    )
+    sale_order_ids = fields.Many2many(
+        comodel_name='sale.order.line',
+        string='Sale order lines',
+        relation='wiz_sale_sale_line',
+        column1 = 'wiz_line_id',
+        column2 = 'sale_line_id',
     )
 
     @staticmethod
@@ -382,6 +396,10 @@ class SaleWizardLine(models.TransientModel):
     )
     unit_factor = fields.Float(
         string="Unit Factor",
+    )
+    sale_order_line_id = fields.Many2one(
+        comodel_name='sale.order.line',
+        string='Sale order line',
     )
 
 

@@ -61,7 +61,7 @@ class ProcurementRule(models.Model):
                 values.update({
                     'sale_line_ids': [(6, False, sale_line_ids.ids)],
                 })
-        _logger.info("_run_manufacture %s:%s(%s)" % (qty, values, product_id.product_tmpl_id.allow_merge))
+        # _logger.info("_run_manufacture %s:%s(%s)" % (qty, values, product_id.product_tmpl_id.allow_merge))
         if qty != 0.0 and product_id.product_tmpl_id.allow_merge:
             Production = self.env['mrp.production']
             ProductionSudo = Production.sudo().with_context(force_company=values['company_id'].id)
@@ -108,7 +108,7 @@ class ProcurementRule(models.Model):
             domain = self._get_domain_for_merge(domain_values)
             for_merge = self.env['mrp.production.merge'].search(domain)
             # for_merge = for_merge.filtered(lambda r: r.production_id.state == 'confirmed')
-            _logger.info("FOR MERGE %s:%s" % (for_merge, for_merge and for_merge[0].production_id.state or 'none'))
+            # _logger.info("FOR MERGE %s:%s" % (for_merge, for_merge and for_merge[0].production_id.state or 'none'))
             if for_merge and for_merge[0].production_id.state == 'confirmed':
                 production = for_merge[0].production_id
                 production.sale_line_ids |= sale_line_ids
@@ -124,7 +124,7 @@ class ProcurementRule(models.Model):
                     self._prepare_mo_vals(product_id, product_qty, product_uom, location_id, name, origin, values, bom))
                 if move.procure_method != 'make_to_stock':
                     move.procure_method = 'make_to_stock'
-                _logger.info("PRODUCTION ALLOW SUB %s" % production)
+                # _logger.info("PRODUCTION ALLOW SUB %s" % production)
                 for move in values['move_dest_ids']:
                     self.env['mrp.production.merge'].create(production._prepare_for_merge(dict(
                         product_qty=product_qty,
@@ -163,6 +163,10 @@ class ProcurementRule(models.Model):
         if self._context.get('selection_follow'):
             res.update({
                 'sub_production': self._context['selection_follow'],
+            })
+        if values.get('user_id'):
+            res.update({
+                'user_id': values['user_id'],
             })
         # _logger.info("MANUFACTURE %s" % res)
         return res

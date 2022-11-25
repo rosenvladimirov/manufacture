@@ -62,7 +62,7 @@ class MrpProductionViewLine(models.TransientModel):
     # columns
     workorder_id = fields.Many2one('mrp.workorder', 'Work Orders')
     # values
-    product_qty = fields.Float('Quantity Of Product', digits=dp.get_precision('Product Unit of Measure'), track_visibility='onchange')
+    product_qty = fields.Float('Quantity Of Product', digits=dp.get_precision('Product Unit of Measure'))
     product_wo = fields.Integer('Checked by workorder', track_visibility='onchange')
     move_line_id = fields.Many2one('stock.move.line', 'Packing Operation')
     operation_id = fields.Many2one('mrp.routing.workcenter', 'Operation')

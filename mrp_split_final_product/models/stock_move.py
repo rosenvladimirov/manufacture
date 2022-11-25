@@ -91,7 +91,7 @@ class StockMoveLine(models.Model):
                 sum_compare = sum([x.qty_done for x in wo.active_move_line_ids if x.lot_id == curr_lot_id])
                 # _logger.info("SUMS %s,  %s" % (sum_compare , self.qty_done))
                 if sum_compare > 1:
-                    if  sum_compare < self.qty_done + 1:
+                    if sum_compare < self.qty_done + 1:
                         self.qty_done = self.qty_done - (sum_compare - 1)
                     else:
                         self.qty_done = 0
@@ -103,7 +103,9 @@ class StockMoveLine(models.Model):
     def onchange_serial_number(self):
         rtrn = super(StockMoveLine, self).onchange_serial_number()
         for record in self:
-            if (record.lot_id or record.lot_name) and record.workorder_id and record.workorder_id.use_many_from_one and not self._context.get('block_split'):
+            if (
+                    record.lot_id or record.lot_name) and record.workorder_id and record.workorder_id.use_many_from_one and not self._context.get(
+                    'block_split'):
                 # _logger.info("TEST FOR LOT %s" % record.lot_id and record.lot_id.name)
                 record._check_for_split()
         return rtrn

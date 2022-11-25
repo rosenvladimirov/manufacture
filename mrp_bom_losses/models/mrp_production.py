@@ -358,6 +358,13 @@ class MrpProduction(models.Model):
                     if ret:
                         move.unlink()
 
+    @api.onchange('is_locked')
+    @api.multi
+    def onchange_is_locked(self):
+        self.ensure_one()
+        if self.state == 'done' and not self.is_locked:
+            self.rebuild_account_move()
+
     @api.multi
     def rebuild_account_move(self):
         for production in self:

@@ -144,12 +144,34 @@ class MrpBomLine(models.Model):
     _inherit = 'mrp.bom.line'
 
     def _message_get(self, bom_lines, values):
-        msg = "<b>The bom line quantity has been updated.</b><ul>"
-        for line in bom_lines:
-            msg += "<li> %s: " % (line.product_id.display_name,)
-            msg += _("Quantity") + ": %s -> %s </li>" % (
-                line.product_qty, float(values['product_qty']),)
-        msg += "</ul>"
+        precision = self.env['decimal.precision'].precision_get('Product Unit of Measure')
+        msg = ""
+        for inx, line in enumerate(bom_lines):
+            if 'product_qty' in values \
+                    and float_compare(line.product_qty, values['product_qty'], precision_digits=precision) != 0:
+                msg += "<b>The bom line quantity has been updated.</b><ul>"
+                msg += "<li> %s: " % (line.product_id.display_name,)
+                msg += _("Quantity") + ": %s -> %s </li>" % (line.product_qty, float(values['product_qty']),)
+                msg += "</ul>"
+                msg += inx + 1 < len(bom_lines) > 1 and "<br/>" or ""
+            if 'product_id' in values and line.product_id.id != values['product_id']:
+                msg += "<b>The bom line product has been updated.</b><ul>"
+                product_id = self.env['product.product'].browse(values['product_id'])
+                msg += "<li>"
+                msg += _("Product") + ": %s -> %s </li>" % (line.product_id.display_name, product_id.display_name,)
+                msg += "</ul>"
+                msg += inx + 1 < len(bom_lines) and "<br/>" or ""
+            if 'attribute_value_ids' in values:
+                msg += "<b>The bom line attribute variant has been updated.</b><ul>"
+                attribute_value_ids = self.env['product.attribute.value'].browse(values['attribute_value_ids'][0][2])
+                attribute_value_ids = attribute_value_ids.mapped('display_name')
+                attribute_value_ids = attribute_value_ids and ';'.join(attribute_value_ids) or ''
+                old_attribute_value_ids = line.attribute_value_ids.mapped('display_name')
+                old_attribute_value_ids = old_attribute_value_ids and ';'.join(old_attribute_value_ids) or ''
+                msg += "<li> %s: " % (line.product_id.display_name,)
+                msg += _("Attributes") + ": %s -> %s </li>" % (old_attribute_value_ids, attribute_value_ids,)
+                msg += "</ul>"
+                msg += inx + 1 < len(bom_lines) and "<br/>" or ""
         return msg
 
     def _update_line(self, values):
@@ -157,16 +179,15 @@ class MrpBomLine(models.Model):
         for bom in boms:
             bom_lines = self.filtered(lambda x: x.bom_id == bom)
             msg = self._message_get(bom_lines, values)
-            bom.message_post(body=msg)
+            if msg:
+                bom.message_post(body=msg)
 
     @api.multi
     def write(self, values):
         for record in self:
-            if 'product_qty' in values:
-                precision = self.env['decimal.precision'].precision_get('Product Unit of Measure')
+            if values.get('product_qty', False) or values.get('product_id', False):
                 record.filtered(
-                    lambda r: r.product_id and float_compare(r.product_qty, values['product_qty'],
-                                                             precision_digits=precision) != 0)._update_line(values)
+                    lambda r: r.product_id)._update_line(values)
         return super(MrpBomLine, self).write(values)
 
     @api.multi

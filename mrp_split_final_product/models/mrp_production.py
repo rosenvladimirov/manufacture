@@ -244,8 +244,7 @@ class MrpEuroplacerTrac(models.Model):
 
     stage_id = fields.Many2one('europlacer.trac.stage', 'Stage',
                                group_expand='_read_group_stage_ids',
-                               default=lambda self: self.env['europlacer.trac.stage'].search([], limit=1).id,
-                               track_visibility="onchange")
+                               default=lambda self: self.env['europlacer.trac.stage'].search([], limit=1).id)
 
     @api.model
     def _read_group_stage_ids(self, stages, domain, order):

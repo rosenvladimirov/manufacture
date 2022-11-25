@@ -67,7 +67,7 @@ class MrpProductionMerge(models.Model):
 
     production_id = fields.Many2one(
         'mrp.production', 'Manufacturing Order',
-        index=True, ondelete='cascade', required=True, track_visibility='onchange')
+        index=True, ondelete='cascade', required=True)
     oring_production_id = fields.Many2one('mrp.production', 'Oring production')
     product_id = fields.Many2one('product.product', 'Manufacture product')
     product_qty = fields.Float('Quantity To Produce', digits=dp.get_precision('Product Unit of Measure'),

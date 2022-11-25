@@ -54,7 +54,6 @@ class MrpSplitProductionWizard(models.TransientModel):
         copy=False,
         readonly=False,
         states={'split': [('readonly', False)]},
-        track_visibility='onchange'
     )
     date_planned_start = fields.Datetime(
         'Deadline Start', default=fields.Datetime.now,

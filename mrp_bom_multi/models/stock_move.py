@@ -9,7 +9,9 @@ class StockMove(models.Model):
 
     def _prepare_procurement_values(self):
         res = super(StockMove, self)._prepare_procurement_values()
-        res.update({
-            'sale_line_id': self.sale_line_id and self.sale_line_id.id or False,
-        })
+        if self.sale_line_id:
+            res.update({
+                'sale_line_id': self.sale_line_id and self.sale_line_id.id or False,
+                'user_id': self.sale_line_id.order_id.user_id and self.sale_line_id.order_id.user_id.id or False,
+            })
         return res
