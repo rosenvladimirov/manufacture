@@ -16,6 +16,7 @@
     "website": "https://github.com/OCA/manufacture/tree/10.0/quality_control",
     "depends": [
         "product",
+        "web_notify",
     ],
     "data": [
         "data/quality_control_data.xml",

@@ -41,7 +41,7 @@ class QcTriggerLine(models.AbstractModel):
     test = fields.Many2one(comodel_name="qc.test", required=True)
     user = fields.Many2one(
         comodel_name='res.users', string='Responsible',
-        default=lambda self: self.env.user)
+        track_visibility='always', default=lambda self: self.env.user)
     partners = fields.Many2many(
         comodel_name='res.partner', string='Partners',
         help='If filled, the test will only be created when the action is done'

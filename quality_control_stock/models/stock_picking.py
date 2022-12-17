@@ -3,7 +3,7 @@
 # Copyright 2019 Andrii Skrypka
 # License AGPL-3.0 or later (https://www.gnu.org/licenses/agpl).
 
-from odoo import api, fields, models
+from odoo import api, fields, models, _
 from odoo.addons.quality_control.models.qc_trigger_line import\
     _filter_trigger_lines
 
@@ -48,6 +48,7 @@ class StockPicking(models.Model):
     @api.multi
     def _create_inspection(self):
         inspection_model = self.env['qc.inspection']
+        inspections = inspection_model
         for operation in self.move_lines:
             for detailed_line in operation.move_line_ids:
                 qc_trigger = self.env['qc.trigger'].search(
@@ -67,7 +68,7 @@ class StockPicking(models.Model):
                 for trigger_line in _filter_trigger_lines(trigger_lines):
                     plan_id, qty_checked = self.env['qc.inspection'].\
                         get_plan_solutions(operation.quantity_done, operation.product_id, False, trigger_line)
-                    _logger.info("PLAN %s->%s" % (plan_id, qty_checked))
+                    # _logger.info("PLAN %s->%s" % (plan_id, qty_checked))
                     if plan_id:
                         for level in plan_id.plan_ids:
                             if level.qty_checked != 0:
@@ -78,6 +79,7 @@ class StockPicking(models.Model):
                                         inspection.plan_id = plan_id
                                         inspection.qty_checked = detailed_line.qty_done*coefficient
                                         inspection.qty = detailed_line.qty_done
+                                        inspections |= inspection
                                         # inspection.lot_id = detailed_line.lot_id
                                 elif level.chk_type == 'lot':
                                     for inx in range(0, int(level.qty_checked)):
@@ -88,6 +90,7 @@ class StockPicking(models.Model):
                                         }
                                         inspection = inspection_model.\
                                             _make_inspection(detailed_line, trigger_line, add_values=values)
+                                        inspections |= inspection
                                 else:
                                     qty_checked = level.qty_checked
                                     coefficient = detailed_line.qty_done/operation.quantity_done
@@ -96,8 +99,11 @@ class StockPicking(models.Model):
                                         inspection.plan_id = plan_id
                                         inspection.qty_checked = detailed_line.qty_done*coefficient
                                         inspection.qty = detailed_line.qty_done
+                                        inspections |= inspection
                     else:
-                        inspection_model._make_inspection(self, trigger_line)
+                        inspections |= inspection_model._make_inspection(self, trigger_line)
+        if inspections:
+            self.env.user.notify_warning(_('The Inspection is created. Please confirm it.'), sticky=True)
 
     @api.multi
     def action_done(self):

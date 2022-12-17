@@ -65,13 +65,13 @@ class StockMove(models.Model):
                 move_raw_ids = production_id.move_raw_ids.filtered(lambda r: r.product_id == move.product_id)
                 # available_stock_move_lines_ids = production_id.stock_move_lines_ids.filtered(lambda r: r.product_id == move.product_id)
                 # for lot_id, lines in groupby(available_stock_move_lines_ids.sorted(lambda r: r.lot_id.id), lambda r: r.lot_id):
-                _logger.info(
-                    "TRY ASSIGN %s:%s:%s:%s:%s-%s::%s:%s" % (
-                        move.product_id.display_name, production_id.stock_move_lines_ids. \
-                            filtered(lambda r: r.product_id == move.product_id and r.state == 'done'),
-                        move_raw_ids, move, manufacture_route.id,
-                        move.product_id.product_tmpl_id.mapped('route_ids').ids,
-                        move.product_uom_qty - move.reserved_availability, move.state))
+                # _logger.info(
+                #     "TRY ASSIGN %s:%s:%s:%s:%s-%s::%s:%s" % (
+                #         move.product_id.display_name, production_id.stock_move_lines_ids. \
+                #             filtered(lambda r: r.product_id == move.product_id and r.state == 'done'),
+                #         move_raw_ids, move, manufacture_route.id,
+                #         move.product_id.product_tmpl_id.mapped('route_ids').ids,
+                #         move.product_uom_qty - move.reserved_availability, move.state))
                 # and manufacture_route.id not in record.product_id.product_tmpl_id.mapped('route_ids').ids \
 
                 if move.id in move_raw_ids.ids \
@@ -79,13 +79,13 @@ class StockMove(models.Model):
                         and not production_id.stock_move_lines_ids. \
                         filtered(lambda r: r.product_id == move.product_id and r.state == 'done') \
                         and move._context.get('force_pass'):
-                    _logger.info("NOT ASSIGN %s:%s:%s:%s-%s" % (move.product_id.display_name,
-                                                                production_id.stock_move_lines_ids.filtered(
-                                                                    lambda r: r.product_id == move.product_id),
-                                                                move,
-                                                                manufacture_route.id,
-                                                                move.product_id.product_tmpl_id.mapped(
-                                                                    'route_ids').ids))
+                    # _logger.info("NOT ASSIGN %s:%s:%s:%s-%s" % (move.product_id.display_name,
+                    #                                             production_id.stock_move_lines_ids.filtered(
+                    #                                                 lambda r: r.product_id == move.product_id),
+                    #                                             move,
+                    #                                             manufacture_route.id,
+                    #                                             move.product_id.product_tmpl_id.mapped(
+                    #                                                 'route_ids').ids))
                     continue
 
                 if move.id in move_raw_ids.ids \
