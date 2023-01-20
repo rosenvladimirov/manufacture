@@ -23,8 +23,8 @@ class StockMove(models.Model):
 
     def _update_reserved_quantity(self, need, available_quantity, location_id, lot_id=None, package_id=None,
                                   owner_id=None, strict=True):
-        _logger.info("UPDATE RESERVATION %s:%s:%s:%s::%s(%s)" % (
-            self.product_id.display_name, need, available_quantity, location_id, lot_id, self._context))
+        # _logger.info("UPDATE RESERVATION %s:%s:%s:%s::%s(%s)" % (
+        #     self.product_id.display_name, need, available_quantity, location_id, lot_id, self._context))
         if not self._context.get('force_pass') \
                 and (self.raw_material_production_id and self._context.get('force_pass_picking')):
             production_id = self.raw_material_production_id
@@ -60,8 +60,8 @@ class StockMove(models.Model):
     def _action_assign(self):
         manufacture_route = self.env.ref('mrp.route_warehouse0_manufacture', raise_if_not_found=False)
         for move in self.filtered(lambda m: m.state in ['assigned', 'confirmed', 'waiting', 'partially_available']):
-            if move.raw_material_production_id:
-                production_id = move.raw_material_production_id
+            production_id = move.raw_material_production_id
+            if production_id and production_id.stock_move_lines_ids:
                 move_raw_ids = production_id.move_raw_ids.filtered(lambda r: r.product_id == move.product_id)
                 # available_stock_move_lines_ids = production_id.stock_move_lines_ids.filtered(lambda r: r.product_id == move.product_id)
                 # for lot_id, lines in groupby(available_stock_move_lines_ids.sorted(lambda r: r.lot_id.id), lambda r: r.lot_id):
@@ -79,13 +79,13 @@ class StockMove(models.Model):
                         and not production_id.stock_move_lines_ids. \
                         filtered(lambda r: r.product_id == move.product_id and r.state == 'done') \
                         and move._context.get('force_pass'):
-                    # _logger.info("NOT ASSIGN %s:%s:%s:%s-%s" % (move.product_id.display_name,
-                    #                                             production_id.stock_move_lines_ids.filtered(
-                    #                                                 lambda r: r.product_id == move.product_id),
-                    #                                             move,
-                    #                                             manufacture_route.id,
-                    #                                             move.product_id.product_tmpl_id.mapped(
-                    #                                                 'route_ids').ids))
+                    _logger.info("NOT ASSIGN %s:%s:%s:%s-%s" % (move.product_id.display_name,
+                                                                production_id.stock_move_lines_ids.filtered(
+                                                                    lambda r: r.product_id == move.product_id),
+                                                                move,
+                                                                manufacture_route.id,
+                                                                move.product_id.product_tmpl_id.mapped(
+                                                                    'route_ids').ids))
                     continue
 
                 if move.id in move_raw_ids.ids \
@@ -98,8 +98,8 @@ class StockMove(models.Model):
                         move.state = 'partially_available'
                     if move.reserved_availability == 0:
                         move.state = 'confirmed'
-                    # _logger.info("MOVE FORWARD TO ASSIGN %s:%s:%s" % (
-                    #     move.product_id.display_name, move.product_uom_qty - move.reserved_availability, move.state))
+                    _logger.info("MOVE FORWARD TO ASSIGN %s:%s:%s" % (
+                        move.product_id.display_name, move.product_uom_qty - move.reserved_availability, move.state))
             super(StockMove, move)._action_assign()
 
     @api.model
