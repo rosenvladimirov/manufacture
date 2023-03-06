@@ -20,8 +20,8 @@ class ChangeProductionQty(models.TransientModel):
         for wizard in self:
             production = wizard.mo_id
             if wizard.update_base_new_bom:
-                if len(production.workorder_ids.ids) > 0:
-                    raise UserError(_("You have already processed WO."))
+                # if len(production.workorder_ids.ids) > 0:
+                #     raise UserError(_("You have already processed WO."))
                 if len(production.move_raw_ids.filtered(lambda r: r.state == 'done').ids) > 0:
                     continue
                 for moves_to_unlink in production.move_raw_ids.filtered(lambda r: r.state not in ('done', 'cancel')):
@@ -40,6 +40,15 @@ class ChangeProductionQty(models.TransientModel):
                     # Check for all draft moves whether they are mto or not
                     production._adjust_procure_method()
                     production.move_raw_ids._action_confirm()
+                if len(production.workorder_ids.ids) > 0:
+                    for wo in production.workorder_ids:
+                        moves_raw = production.move_raw_ids.filtered(lambda move: move.operation_id == wo.operation_id)
+                        if len(production.workorder_ids) == len(production.routing_id.operation_ids):
+                            moves_raw |= production.move_raw_ids.filtered(lambda move: not move.operation_id)
+                        moves_finished = production.move_finished_ids.filtered(lambda move: move.operation_id == wo.operation_id) #TODO: code does nothing, unless maybe by_products?
+                        moves_raw.mapped('move_line_ids').write({'workorder_id': wo.id})
+                        (moves_finished + moves_raw).write({'workorder_id': wo.id})
+
             if wizard.product_qty != production.product_qty:
                 produced = production.qty_produced
                 rest_production_qty = produced == 0.0 and 1.0 or produced
@@ -47,7 +56,7 @@ class ChangeProductionQty(models.TransientModel):
                 production.progress = rest_production_qty / produced * 100
 
             rest_production_qty = wizard.product_qty - production.qty_produced
-            if float_compare(rest_production_qty, 0.0, precision_digits=production.product_uom_id.rounding) == 0:
+            if float_compare(rest_production_qty, 0.0, precision_rounding=production.product_uom_id.rounding) == 0:
                 for wo in production.workorder_ids.\
                         filtered(lambda r: r.state == 'progress' and r.qty_produced == wizard.product_qty):
                     for timeline in wo.time_ids:

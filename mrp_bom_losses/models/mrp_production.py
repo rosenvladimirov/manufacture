@@ -133,7 +133,7 @@ class MrpProduction(models.Model):
                 service_product.write({'standard_price': abs(price)})
 
     @api.multi
-    def _calculate_amount(self, consumed_moves=False):
+    def _calculate_amount(self, consumed_moves=False, force_planed_cost=False):
         for production in self:
             amount = own_amount = 0.0
             planned_cost = False
@@ -142,7 +142,8 @@ class MrpProduction(models.Model):
             if sum(move.quantity_done for move in production.move_raw_ids) == 0 \
                     or production.state not in ['confirmed', 'done', 'cancel']:
                 product_qty = production.product_qty
-                planned_cost = True
+                if not force_planed_cost:
+                    planned_cost = True
             # _logger.info("CALCULATEE PRODUCTION %s" % planned_cost)
             if planned_cost:
                 for move in production.move_raw_ids:
@@ -193,7 +194,7 @@ class MrpProduction(models.Model):
                         price_unit = move.price_unit
 
                         if move.product_id.type == 'consu' and price_unit == 0.0:
-                            price_unit = move.product_id.standard_price
+                            price_unit = move.product_id.standard_price * move.product_uom.factor / move.product_id.uom_id.factor
                             move.price_unit = price_unit
 
                         if move.product_id.type == 'consu' \
@@ -285,7 +286,7 @@ class MrpProduction(models.Model):
 
     def _cal_price(self, consumed_moves):
         for production in self:
-            production._calculate_amount(consumed_moves)
+            production._calculate_amount(consumed_moves, force_planed_cost=True)
             production.product_id.own_standard_price = production.own_calculate_price
             # qty_total_productions = sum(x.quantity_done for x in production.move_finished_ids)
             for product in production.move_finished_ids:
@@ -418,7 +419,7 @@ class MrpProduction(models.Model):
                 update_qty_wizard.change_prod_qty()
 
     @api.multi
-    @job
+    @job(default_channel='root.mrp')
     def server_update_procurement_for_moves(self):
         for production in self:
             if production.sub_production == 'sub':
@@ -447,6 +448,7 @@ class MrpProduction(models.Model):
             production._adjust_procure_method()
             production.move_raw_ids.with_context(
                 dict(self._context, selection_follow=self.sub_production))._action_confirm()
+            production._calculate_amount()
         return True
 
     @api.multi
@@ -480,6 +482,7 @@ class MrpProduction(models.Model):
                         _('Lines need to be deleted, but can not as you still have some quantities to consume in them. '))
                 move[0]._action_cancel()
                 move[0].unlink()
+            self._calculate_amount()
             return move
         else:
             self._generate_raw_move(bom_line, line_data)

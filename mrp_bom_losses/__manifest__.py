@@ -18,6 +18,7 @@
         #"mrp_workcenter_costing",
     ],
     "data": [
+        'data/queue_data.xml',
         # 'wizard/workorder_add_component_lot.xml',
         'views/account_move_line_view.xml',
         "views/mrp_bom_view.xml",

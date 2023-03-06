@@ -87,7 +87,8 @@ class StockMove(models.Model):
                     journal_id, acc_src, acc_dest, acc_valuation = move._get_accounting_data_for_valuation()
                     move.with_context(force_company=company_to.id,
                                       force_valuation_amount=amount,
-                                      forced_quantity=move.quantity_done)._create_account_move_line(acc_src, acc_valuation,
+                                      forced_quantity=move.quantity_done)._create_account_move_line(acc_src,
+                                                                                                    acc_valuation,
                                                                                                     journal_id)
                 if move._is_out():
                     amount = -abs(price_unit * move.quantity_done)
@@ -118,6 +119,63 @@ class StockMove(models.Model):
             self.own_value = self.raw_material_production_id.own_amount
         return value_to_return
 
+    def _get_values_stock_move_line(self, finished_line, move_line_ids):
+        product_id = self.raw_material_production_id.product_id
+        final_move_id = self.raw_material_production_id.move_finished_ids
+        qty = min(1, move_line_ids.qty_done)
+        if product_id.tracking == 'serial':
+            qty = 1.0
+        else:
+            coefficient = self.raw_material_production_id.product_qty / final_move_id.quantity_done
+            qty = qty * coefficient
+
+        return {
+            'lot_id': move_line_ids.lot_id and move_line_ids.lot_id.id or False,
+            'lot_produced_id': finished_line.lot_id.id,
+            'ordered_qty': qty,
+            'product_uom_qty': qty,
+            'qty_done': qty,
+            # 'move_id': self.id,
+            'done_wo': True,
+            # 'done_move': False,
+            'product_id': move_line_ids.product_id.id,
+            'product_uom_id': move_line_ids.product_uom_id.id,
+            'location_id': move_line_ids.location_id.id,
+            'location_dest_id': move_line_ids.location_dest_id.id,
+            'state': 'assigned',
+            'production_id': move_line_ids.production_id.id,
+            'workorder_id': move_line_ids.workorder_id.id,
+            # 'reference': self.raw_material_production_id.name,
+        }
+
+    @api.multi
+    def action_populate_consumed_move_line(self):
+        for record in self:
+            # _logger.info("POPULATE %s" % record.raw_material_production_id.is_locked)
+            if record.raw_material_production_id and not record.raw_material_production_id.is_locked:
+                # child_manufacturing_orders = record.raw_material_production_id.child_production_order_ids.filtered(
+                #     lambda mo: mo.product_id.id == record.product_id.id)
+                # for child_order in record.raw_material_production_id.finished_move_line_ids:
+                move_line_ids = self.raw_material_production_id.move_raw_ids.mapped('move_line_ids')
+                if len(move_line_ids) > 1:
+                    move_line_ids = move_line_ids[0]
+                if not move_line_ids:
+                    return False
+                for inx, finished_line in enumerate(record.raw_material_production_id.finished_move_line_ids):
+                    if not finished_line.qty_done:
+                        continue
+                    values = self.env['stock.move.line'].default_get([])
+                    values.update(record._get_values_stock_move_line(finished_line, move_line_ids))
+                    if not values:
+                        continue
+                    if inx == 0:
+                        record.move_line_ids[0].lot_produced_id = finished_line.lot_id.id
+                    else:
+                        record.move_line_ids |= self.env['stock.move.line'].new(values)
+                    # record.active_move_line_ids |= self.env['stock.move.line'].new(values)
+                    # _logger.info("ADD RECORD %s" % values)
+        return True
+
 
 class StockMoveLine(models.Model):
     _inherit = 'stock.move.line'
@@ -146,12 +204,12 @@ class StockMoveLine(models.Model):
                 for line in used_special_qty_ids.mapped('move_line_ids').filtered(lambda r: r.lot_id == record.lot_id):
                     special_qty += line.product_qty
                     used_special_qty += line.qty_done
-                _logger.info("SPECIAL QTY %s-%s:%s" % (used_special_qty_ids, special_qty, used_special_qty))
+                # _logger.info("SPECIAL QTY %s-%s:%s" % (used_special_qty_ids, special_qty, used_special_qty))
                 if special_qty != 0.0:
                     record.special_qty = abs(special_qty)
                     record.used_special_qty = abs(used_special_qty)
                     record.progress = record.used_special_qty / record.special_qty * 100
-                _logger.info("UPDATED %s%s" % (record.special_qty, record.used_special_qty))
+                # _logger.info("UPDATED %s%s" % (record.special_qty, record.used_special_qty))
 
     @api.multi
     def write(self, vals):
