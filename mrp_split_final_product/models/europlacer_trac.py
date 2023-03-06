@@ -23,9 +23,10 @@ class EuroplacerTrac(models.Model):
         for trac in tracs:
             if trac and trac.production_id:
                 production.update([trac.production_id.id])
-        for production_id in self.env['mrp.production'].browse(list(production)).filtered(lambda r: r.use_th):
+        for production_id in self.env['mrp.production'].browse(list(production)).\
+                filtered(lambda r: r.use_th and r.product_id.for_collection):
             if production_id.count_th_ready == 0:
                 production_id.count_th_ready = production_id.product_qty
             if production_id.count_th_ready <= len(production_id.trac_ids.ids):
-                _logger.info("FILL %s" % production_id)
-                production_id.fill_europlacer(production_id=production_id)
+                # _logger.info("FILL %s" % production_id)
+                production_id.toggle_use_th()

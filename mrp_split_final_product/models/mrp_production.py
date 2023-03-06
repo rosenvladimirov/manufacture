@@ -7,6 +7,7 @@ from odoo.addons.mrp.models.mrp_production import MrpProduction as mrpproduction
 import logging
 
 from odoo.addons.queue_job.job import job
+from odoo.exceptions import UserError
 
 _logger = logging.getLogger(__name__)
 
@@ -41,18 +42,23 @@ class MecMrpProduction(models.Model):
     @api.multi
     def toggle_use_th(self):
         for record in self:
-            record.use_th = not record.use_th
+            if not record.product_id.for_collection:
+                raise UserError(_('Your try to start collection on product without checked for collection'))
+            use_th = False
             if record.use_th:
+                use_th = True
                 production = set([])
                 for trac in self.europlacer_trac_id:
                     if trac and trac.production_id:
                         production.update([trac.production_id.id])
                 for production_id in self.env['mrp.production'].browse(list(production)).filtered(lambda r: r.use_th):
                     _logger.info("FILL %s" % production_id)
-                    production_id.fill_europlacer(production_id=production_id)
+                    production_id.with_delay().fill_europlacer(production_id=production_id)
+            if not use_th:
+                record.use_th = not record.use_th
 
     @api.multi
-    @job
+    @job(default_channel='root.collect')
     def fill_europlacer(self, production_id=None, production_links_ids=None):
         for record in self:
             if production_links_ids is None:

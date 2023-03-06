@@ -11,6 +11,7 @@
     'website': 'https://github.com/rosenvladimirov/manufacture',
     'depends': [
         'mrp',
+        'barcode_mrp_workorder',
     ],
     'data': [
         'security/ir.model.access.csv',

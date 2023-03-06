@@ -324,7 +324,7 @@ class MrpSplitProductionWizard(models.TransientModel):
         return {'type': 'ir.actions.act_window_close'}
 
     @api.multi
-    @job
+    @job(default_channel='root.mrp')
     def server_action_cancel_production(self):
         for record in self:
             for line in record.production_line_ids:
@@ -336,7 +336,7 @@ class MrpSplitProductionWizard(models.TransientModel):
         return {'type': 'ir.actions.act_window_close'}
 
     @api.multi
-    @job
+    @job(default_channel='root.mrp')
     def server_action_change_location_production(self):
         for record in self:
             for line in record.production_line_ids:
@@ -362,7 +362,7 @@ class MrpSplitProductionWizard(models.TransientModel):
         return {'type': 'ir.actions.act_window_close'}
 
     @api.multi
-    @job
+    @job(default_channel='root.mrp')
     def server_action_plan_production(self):
         for record in self:
             for line in record.production_line_ids.filtered(lambda r: r.production_id.state == 'confirmed'):
@@ -392,7 +392,7 @@ class MrpSplitProductionWizard(models.TransientModel):
         return {'type': 'ir.actions.act_window_close'}
 
     @api.multi
-    @job
+    @job(default_channel='root.mrp')
     def server_action_bom_change(self):
         for record in self:
             for line in record.production_line_ids:

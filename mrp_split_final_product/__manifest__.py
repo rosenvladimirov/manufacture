@@ -17,8 +17,11 @@
     ],
     "data": [
         'security/ir.model.access.csv',
+        'data/queue_data.xml',
+        'views/product_views.xml',
         'views/mrp_workorder_views.xml',
         'views/mrp_production_views.xml',
+        'wizards/mrp_collection.xml',
     ],
     'installable': True
 }

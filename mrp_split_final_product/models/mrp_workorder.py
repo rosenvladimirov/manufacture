@@ -39,7 +39,7 @@ class MrpWorkorder(models.Model):
             record.production_links = len(record.production_id.production_links_ids.ids)
 
     @api.multi
-    @job
+    @job(default_channel='root.split')
     def _fill_split_data(self):
         for record in self:
             if record.production_id.production_links_ids and record.use_many_from_one:
@@ -49,19 +49,19 @@ class MrpWorkorder(models.Model):
 
                 # tracks_lines = self.env['mrp.europlacer.trac.line']
                 # track_lines = tracks.mapped('lines')
-                qty_produced = 1
+                qty_produced = 0.0
                 rounding = record.production_id.product_uom_id.rounding
                 count_tracks = len(tracks.ids)
 
                 while not record.is_produced:
-                    _logger.info("CURRENT LINE %s/%s" % (record.qty_produced, record.production_id.product_qty))
+                    _logger.info("CURRENT LINE %s,%s/%s" % (count_tracks, record.qty_produced, record.production_id.product_qty))
                     ended_dummy_batch = [x for x in
                                          record.production_id.raw_move_line_ids.mapped('lot_id').mapped('name')]
 
                     if len(record.active_move_line_ids.ids) == 0:
-                        moves = self.move_raw_ids.filtered(lambda move: move.state not in ('done', 'cancel')
-                                                                        and move.product_id.tracking != 'none'
-                                                                        and move.product_id.id != record.production_id.product_id.id)
+                        moves = self.move_raw_ids.filtered(lambda ml: ml.state not in ('done', 'cancel')
+                                                                      and ml.product_id.tracking != 'none'
+                                                                      and ml.product_id.id != record.production_id.product_id.id)
                         for move in moves:
                             if move.product_id.tracking == 'serial':
                                 record.active_move_line_ids += self.env['stock.move.line'].new({
@@ -78,9 +78,6 @@ class MrpWorkorder(models.Model):
                                     'date': move.date,
                                 })
                     if len(record.active_move_line_ids.ids) == 0:
-                        break
-                    elif float_compare(qty_produced, record.production_id.product_qty,
-                                       precision_rounding=rounding) >= 0:
                         break
 
                     for line in record.active_move_line_ids:
@@ -112,7 +109,9 @@ class MrpWorkorder(models.Model):
                     # if count_tracks <= 0:
                     #     break
                     qty_produced += 1
-
+                    if float_compare(qty_produced, record.production_id.product_qty,
+                                       precision_rounding=rounding) >= 0:
+                        break
     @api.multi
     def fill_split_data(self):
         for record in self:
@@ -160,7 +159,7 @@ class MrpWorkorder(models.Model):
                     res = record.with_context(dict(self._context, no_check_many_from_one=True)).record_production()
                     # _logger.info("PRODUCED %s/%s:%s(%s)" % (self.qty_produced, self.production_id.product_qty, self.state, self.time_ids))
                 record.hold_move_line_ids.write({'hold_workorder_id': False})
-                record._generate_lot_ids()
+                # record._generate_lot_ids()
             else:
                 res = super(MrpWorkorder, self).record_production()
             return res

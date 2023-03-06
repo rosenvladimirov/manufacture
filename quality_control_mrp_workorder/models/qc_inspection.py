@@ -14,7 +14,7 @@ class QcInspection(models.Model):
         object_id = self.object_id
         if object_id and object_id._name == 'mrp.workorder':
             qc_trigger = self.env.ref('quality_control_mrp_workorder.qc_trigger_mrp_wo')
-            return super(QcInspection, self)._get_local_qc_triggers(('id', '=', qc_trigger.id))
+            return super(QcInspection, self)._get_local_qc_triggers(qc_trigger_domain=[('id', '=', qc_trigger.id)])
         return super(QcInspection, self)._get_local_qc_triggers(qc_trigger_domain=qc_trigger_domain)
 
     @api.multi

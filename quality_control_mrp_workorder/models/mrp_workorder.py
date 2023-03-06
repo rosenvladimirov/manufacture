@@ -65,15 +65,15 @@ class MrpWorkorder(models.Model):
                                         inspection = inspection_model._make_inspection(self, trigger_line)
                     else:
                         inspection = inspection_model._make_inspection(self, trigger_line)
-                    if inspection:
-                        inspection.lot_id = final_lot_id
-                        action = self.env.ref("quality_control.action_qc_inspection").read()[0]
-                        form_view = self.env.ref("quality_control.qc_inspection_form_view").id
-                        action.update({
-                            "view_mode": "form",
-                            "views": [(form_view, "form")],
-                            "res_id": inspection.id,
-                            "target": "new",
-                        })
-                        res = action
+                    # if inspection:
+                    #     inspection.lot_id = final_lot_id
+                    #     action = self.env.ref("quality_control.action_qc_inspection").read()[0]
+                    #     form_view = self.env.ref("quality_control.qc_inspection_form_view").id
+                    #     action.update({
+                    #         "view_mode": "form",
+                    #         "views": [(form_view, "form")],
+                    #         "res_id": inspection.id,
+                    #         "target": "new",
+                    #     })
+                    #     res = action
         return res

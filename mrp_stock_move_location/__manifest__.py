@@ -17,7 +17,8 @@
         'barcode_mrp_workorder',
         'mrp_bom_multi',
         'stock_quant_manual_assign_mrp',
-        "l10n_bg_extend_locations",
+        'l10n_bg_extend_locations',
+        'block_putaway_strategy',
     ],
     'data': [
         'wizard/stock_move_location.xml',

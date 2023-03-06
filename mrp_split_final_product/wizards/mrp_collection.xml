@@ -1,0 +1,31 @@
+<?xml version="1.0" encoding="utf-8"?>
+<odoo>
+
+    <record id="view_wiz_mrp_collection" model="ir.ui.view">
+        <field name="name">wiz.wiz.mrp.collection.form</field>
+        <field name="model">wiz.mrp.collection</field>
+        <field name="arch" type="xml">
+            <form>
+            <sheet>
+                <p>
+                    This reference execute collection in the production.
+                </p>
+                <footer>
+                    <button name="action_collection" string="Go" type="object" class="btn-primary"/>
+                    <button special="cancel" string="Cancel" class="btn-default"/>
+                </footer>
+            </sheet>
+            </form>
+        </field>
+    </record>
+
+   <act_window name="Collection of tracks"
+        res_model="wiz.mrp.collection"
+        src_model="mrp.production"
+        view_mode="form"
+        target="new"
+        key2="client_action_multi"
+        id="wiz_mrp_collection_action"
+        view_id="view_wiz_mrp_collection"/>
+
+</odoo>

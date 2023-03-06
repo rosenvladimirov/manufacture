@@ -34,54 +34,107 @@ class MrpWorkorder(models.Model):
         'stock.production.lot', 'Lot/Serial Number',
         compute='_get_buffered_final_lot_id'
     )
+    buffered_qty_remaining = fields.Float(
+        'Buffered Remaining Quantity',
+        digits=dp.get_precision('Product Unit of Measure'),
+        compute='_get_buffered_qty_remaining',
+    )
 
     @api.multi
     def _get_buffered_qty_producing(self):
         for record in self:
-            record.buffered_qty_producing = record.buffered_move_line_ids and record.buffered_move_line_ids[-1].buffered_qty_producing or 0.0
+            record.buffered_qty_producing = record.buffer_product_ids and record.buffer_product_ids[
+                -1].qty_producing or 0.0
+            record.buffered_qty_remaining = sum([x.qty_producing
+                                                 for x in record.buffer_product_ids.
+                                                filtered(lambda r: not r.product_id)])
+
+    @api.multi
+    def _get_buffered_qty_remaining(self):
+        for record in self:
+            record.buffered_qty_remaining = sum([x.qty_producing
+                                                 for x in record.buffer_product_ids.
+                                                filtered(lambda r: not r.product_id)])
 
     @api.multi
     def _get_buffered_final_lot_id(self):
         for record in self:
-            record.buffered_final_lot_id = record.buffered_move_line_ids and record.buffered_move_line_ids[-1].final_lot_id or False
+            record.buffered_final_lot_id = record.buffer_product_ids and record.buffer_product_ids[
+                -1].final_lot_id or False
 
     @api.multi
     def toggle_use_buffering(self):
         for record in self:
             record.use_buffering = not record.use_buffering
-            if record.use_buffering:
-                record.work_component = True
+            if not record.use_buffering:
+                record.buffer_product_ids.unlink()
+                record.buffered_move_line_ids.unlink()
+
+    @api.onchange('final_lot_id')
+    @api.depends('buffered_final_lot_id', 'buffered_qty_producing', 'buffered_qty_remaining')
+    def onchange_final_lot_id(self):
+        for wo in self:
+            if not wo.buffer_product_ids.filtered(lambda r: not r.lot_id and r.final_lot_id == wo.final_lot_id):
+                wo.buffer_product_ids += self.env['mrp.workorder.buffer'].new({
+                    'final_product_id': wo.product_id.id,
+                    'workorder_id': wo.id,
+                    'operation_id': wo.operation_id.id,
+                    'final_lot_id': wo.final_lot_id and wo.final_lot_id.id or False,
+                    'qty_producing': wo.qty_producing,
+                })
+                wo._get_buffered_qty_remaining()
 
     def record_production(self):
         for record in self:
             res = False
             if not self._context.get('no_check_buffering', False) \
                     and record.use_buffering and record.buffer_product_ids:
-                for final_product_id, lines in groupby(record.buffer_product_ids.sorted(lambda r: r.final_product_id.id), lambda r: r.final_product_id):
+                for final_product_id, lines in \
+                        groupby(record.buffer_product_ids.
+                                sorted(lambda r: "%s-%s-%s" % (int(r.final_product_id.id), int(r.final_lot_id.id), int(r.lot_id.id))),
+                                lambda r: "%s-%s" % (int(r.final_product_id.id), int(r.final_lot_id.id))):
                     to_remove = self.env['stock.move.line']
+                    active_to_remove = self.env['stock.move.line']
+                    buffering_to_remove = self.env['mrp.workorder.buffer']
                     copy_lines = lines
-                    for line in copy_lines:
-                        to_remove += record.active_move_line_ids.\
-                            filtered(lambda r: r.product_id == line.product_id and r.lot_id == line.lot_id and r.workorder_id)
-                        to_adding = record.buffered_move_line_ids.\
-                            filtered(lambda r: r.product_id == line.product_id and r.lot_id == line.lot_id)
-                        if to_adding:
-                            to_adding = to_adding[0]
-                            to_adding_value = to_adding._convert_to_write(to_adding._cache)
-                            workorder_id = to_adding_value['buffer_workorder_id']
+                    for inx, line in enumerate(copy_lines):
+                        if not line.product_id:
+                            record.product_id = line.final_product_id
+                            record.qty_producing = line.qty_producing
+                            record.final_lot_id = line.final_lot_id
+                        # _logger.info("COPY_LINE %s=[%s]%s" % (inx, line.final_lot_id.name, line.final_product_id.name))
+
+                        buffering_to_remove += line
+                        if not line.product_id:
+                            continue
+
+                        # Adding only components
+                        to_adding = record.buffered_move_line_ids. \
+                            filtered(lambda r: r.product_id == line.product_id and r.lot_id == line.lot_id and r.buffer_workorder_id == record)
+                        if not to_adding:
+                            continue
+
+                        # Collect to remove components
+                        to_remove += to_adding
+                        active_to_remove += record.active_move_line_ids.filtered(lambda r: r.product_id == line.product_id and r.lot_id == line.lot_id)
+
+                        # Populate buffered lines
+                        for adding in to_adding:
+                            to_adding_value = adding._convert_to_write(adding._cache)
+                            _logger.info("TO_ADDING_VALUE %s" % to_adding_value)
                             to_adding_value.update({
-                                'workorder_id': workorder_id,
+                                'done_wo': False,
                                 'buffer_workorder_id': False
                             })
                             record.active_move_line_ids += self.env['stock.move.line'].new(to_adding_value)
-                            to_adding.unlink()
 
-                    to_remove.unlink()
-                    record.product_id = final_product_id
-                    record.final_lot_id = copy_lines[0].final_lot_id
                     res = record.with_context(dict(self._context, no_check_buffering=True)).record_production()
+                    if res:
+                        to_remove.unlink()
+                        active_to_remove.unlink()
+                        buffering_to_remove.unlink()
 
-                record._generate_lot_ids()
+                record.use_buffering = record.qty_remaining > 0
             else:
                 res = super(MrpWorkorder, self).record_production()
             return res
@@ -111,4 +164,4 @@ class MrpWorkorderBuffer(models.Model):
     qty_done = fields.Float('Quantity done')
     lot_name = fields.Char('Lot name')
     qty_producing = fields.Float('Currently Produced Quantity', default=1.0,
-                                 digits=dp.get_precision('Product Unit of Measure'),)
+                                 digits=dp.get_precision('Product Unit of Measure'), )
