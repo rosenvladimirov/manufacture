@@ -86,3 +86,11 @@ class MrpWorkorder(models.Model):
             produce = produce == 0.0 and 1.0 or produce
             production_id.progress = producing/produce*100
         return res
+
+    @api.model
+    def create(self, values):
+        if values.get("name"):
+            values['name'] = "%s(%s)" % (values['name'], self.env['ir.sequence'].next_by_code('mrp.workorder'))
+        if not values.get('name', False) or values['name'] == _('New'):
+            values['name'] = self.env['ir.sequence'].next_by_code('mrp.workorder') or _('New')
+        return super(MrpWorkorder, self).create(values)

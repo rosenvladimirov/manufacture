@@ -21,7 +21,7 @@ class MrpWorkOrderSeries(models.TransientModel):
     range_stop = fields.Char('Range stop')
     bulk = fields.Integer('Bulk')
     product_id = fields.Many2one('product.product')
-    twin_product_id = fields.Many2one('product.product')
+    # twin_product_id = fields.Many2one('product.product')
 
     @api.model
     def default_get(self, default_fields):
@@ -89,22 +89,22 @@ class MrpWorkOrderSeries(models.TransientModel):
                 for lot_id in self.lot_ids:
                     workorder.qty_producing = 1.0
                     workorder.button_empty_bins()
-                    if self.twin_product_id:
-                        twin_lot_id = self.env['stock.production.lot'].search([
-                            ('product_id', '=', self.twin_product_id.id),
-                            ('name', '=', lot_id.name)
-                        ])
-                        if not twin_lot_id:
-                            twin_lot_id = lot_obj.create({
-                                'name': lot_id.name,
-                                'product_id': self.twin_product_id.id,
-                                'product_uom_id': self.twin_product_id.product_tmpl_id.uom_id.id,
-                            })
-                        for line in workorder.active_move_line_ids.filtered(lambda r: r.product_id == self.product_id):
-                            line.lot_id = twin_lot_id
+                    # if self.twin_product_id:
+                    #     twin_lot_id = self.env['stock.production.lot'].search([
+                    #         ('product_id', '=', self.twin_product_id.id),
+                    #         ('name', '=', lot_id.name)
+                    #     ])
+                    #     if not twin_lot_id:
+                    #         twin_lot_id = lot_obj.create({
+                    #             'name': lot_id.name,
+                    #             'product_id': self.twin_product_id.id,
+                    #             'product_uom_id': self.twin_product_id.product_tmpl_id.uom_id.id,
+                    #         })
+                    #     for line in workorder.active_move_line_ids.filtered(lambda r: r.product_id == self.product_id):
+                    #         line.lot_id = twin_lot_id
                     workorder.button_start()
                     if workorder.product_tracking:
-                        workorder.final_lot_id = lot_id
+                        workorder.on_barcode_scanned(lot_id.name)
                     _logger.info(
                         _('Put for produce %s in work order %s' % (workorder.qty_producing, workorder.name)))
                     try:

@@ -9,5 +9,5 @@ from odoo import api, fields, models, _
 class MrpProduction(models.Model):
     _inherit = 'stock.move'
 
-    notes = fields.Text('Notes', related="bom_line_id.notes")
-    ref_notes = fields.Char('REF', related="bom_line_id.notes")
+    notes = fields.Text('Notes', related="bom_line_id.notes", store=True)
+    ref_notes = fields.Char('REF', related="bom_line_id.notes", store=True)

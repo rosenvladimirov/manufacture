@@ -13,10 +13,12 @@
     "category": "Tools",
     "depends": [
         "mrp",
+        "web_widget_open_tab",
     ],
     "data": [
         "views/mrp_bom_view.xml",
         "views/mrp_production_views.xml",
+        "views/product_views.xml",
     ],
     'installable': True
 }

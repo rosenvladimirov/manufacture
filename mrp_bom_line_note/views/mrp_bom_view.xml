@@ -5,8 +5,8 @@
         <field name="model">mrp.bom</field>
         <field name="inherit_id" ref="mrp.mrp_bom_form_view"/>
         <field name="arch" type="xml">
-            <xpath expr="//field[@name='bom_line_ids']/tree/field[@name='product_id']" position="after">
-                <field name="notes" string="REF"/>
+            <xpath expr="//field[@name='bom_line_ids']/tree/field[@name='sequence']" position="after">
+                <field name="id" widget="open_tab"/>
             </xpath>
         </field>
     </record>
