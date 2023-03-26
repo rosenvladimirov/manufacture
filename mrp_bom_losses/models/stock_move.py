@@ -2,6 +2,7 @@
 # Part of Odoo. See LICENSE file for full copyright and licensing details.
 
 from odoo import api, exceptions, fields, models, _
+from odoo.addons.queue_job.job import job
 
 import logging
 
@@ -211,6 +212,12 @@ class StockMoveLine(models.Model):
                     record.progress = record.used_special_qty / record.special_qty * 100
                 # _logger.info("UPDATED %s%s" % (record.special_qty, record.used_special_qty))
 
+    @job
+    @api.multi
+    def mrp_rebuild_account_move(self):
+        for record in self:
+            record.with_context(dict(self._context, rebuld_try=True)).rebuild_account_move()
+
     @api.multi
     def write(self, vals):
         res = super(StockMoveLine, self).write(vals)
@@ -219,6 +226,11 @@ class StockMoveLine(models.Model):
                 record._onchange_lot_id()
                 if record.product_id.type == 'consu':
                     record.workorder_id.user_price_unit = record.product_id.standard_price
+        if 'qty_done' in vals:
+            for record in self:
+                production_id = record.move_id.raw_material_production_id
+                if production_id and production_id.state == 'done' and not production_id.is_locked:
+                    record.with_delay().mrp_rebuild_account_move()
         return res
 
     @api.model
