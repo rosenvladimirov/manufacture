@@ -9,7 +9,7 @@
         "internal component picks are deferred until 'Prepare for Production' "
         "releases the MO to the floor."
     ),
-    "version": "19.0.2.34.0",
+    "version": "19.0.2.34.1",
     "category": "Manufacturing",
     "website": "https://github.com/rosenvladimirov/manufacture-experts",
     "author": "Rosen Vladimirov, Terraros Commerce Ltd.",
@@ -25,6 +25,10 @@
     "depends": [
         "mrp",
         "stock",
+        # Полето staged_cutting_optimization_id на МО сочи модела
+        # mrp.cutting.optimization: без този ред инсталацията на чиста база пада
+        # („unknown comodel_name"), щом разкроят не е зареден преди нас.
+        "mrp_cutting_optimization",
         # №93: смяната на лота на остатъка (6500 → 4630) — две движения през
         # „Lot Relabel", с равна стойност.
         "stock_lot_relabel",

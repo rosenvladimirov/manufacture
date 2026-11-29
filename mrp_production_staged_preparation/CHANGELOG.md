@@ -4,6 +4,14 @@ All notable changes to this module will be documented in this file.
 
 The format is based on [Keep a Changelog](https://keepachangelog.com/).
 
+## [19.0.2.34.1] - 2026-11-29
+
+### Fixed
+- Манифестът вече зависи от `mrp_cutting_optimization`. Полето
+  `staged_cutting_optimization_id` на МО сочи `mrp.cutting.optimization` и без
+  зависимостта инсталацията на чиста база падаше с „unknown comodel_name“,
+  когато разкроят не е зареден преди модула. Без миграция.
+
 ## [19.0.2.34.0] - 2026-11-14
 
 ### Added
