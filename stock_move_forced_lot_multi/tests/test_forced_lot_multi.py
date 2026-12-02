@@ -236,7 +236,11 @@ class TestForcedLotMulti(TransactionCase):
         self.assertFalse(parent.is_lot_child)
         self.assertEqual(parent.child_count, 1)
         self.assertEqual(parent._get_qty_to_order(), 0.0)
-        self.assertEqual(child._get_product_context().get("lot_id"), self.lot_a.id)
+        # №302 (02.12.2026): единственото подправило поема и търсенето без
+        # партида, както в 18 — контекстът му е БЕЗ lot_id (ядрото на 19 би
+        # филтрирало и движенията); набавянето пак е заключено за лота.
+        self.assertTrue(child._lot_catchall())
+        self.assertNotIn("lot_id", child._get_product_context())
         self.assertEqual(child._prepare_procurement_values()["forced_lot_ids"], self.lot_a)
 
     def test_orderpoint_child_requires_lot(self):

@@ -12,6 +12,7 @@
 import logging
 
 from odoo import api, fields, models
+from odoo.tools import float_compare
 from odoo.exceptions import ValidationError
 
 _logger = logging.getLogger(__name__)
@@ -284,6 +285,19 @@ class StockWarehouseOrderpoint(models.Model):
         # 19: force_visibility_days отпадна (stock/models/stock_orderpoint.py:461).
         if not self.lot_id and self.child_ids:
             return 0.0
+        if self._lot_catchall():
+            # ядрото чете прогнозата наново с контекста (без lot_id тук) —
+            # махат се наличностите на другите партиди, както в `_compute_qty`
+            qty_in_progress = (qty_in_progress_by_orderpoint or {}).get(self.id)
+            if qty_in_progress is None:
+                qty_in_progress = self._quantity_in_progress()[self.id]
+            if float_compare(self.qty_forecast, self.product_min_qty,
+                             precision_rounding=self.product_uom.rounding) >= 0:
+                return 0.0
+            forecast = (self.product_id.with_context(self._get_product_context()).virtual_available
+                        - self._other_lots_on_hand() + qty_in_progress)
+            return self._get_multiple_rounded_qty(
+                max(self.product_min_qty, self.product_max_qty) - forecast)
         return super()._get_qty_to_order(
             qty_in_progress_by_orderpoint=qty_in_progress_by_orderpoint,
         )
@@ -299,9 +313,47 @@ class StockWarehouseOrderpoint(models.Model):
         # 19: visibility_days отпадна (stock/models/stock_orderpoint.py:484);
         # lot_id в контекста се чете от stock/models/product.py:154,180-183.
         ctx = super()._get_product_context()
-        if self.lot_id:
+        if self.lot_id and not self._lot_catchall():
             ctx["lot_id"] = self.lot_id.id
         return ctx
+
+    # ---------------------------------------------------------------- catch-all child (18 semantics)
+
+    def _lot_catchall(self):
+        """Подправилото поема и търсенето БЕЗ партида — както в 18.
+
+        Задача №302 (Клаудио 180445, 02.12.2026): в 19 ядрото филтрира по
+        `lot_id` от контекста и ДВИЖЕНИЯТА (stock/models/product.py,
+        ``move_line_ids.lot_id``), а в 18 — само наличността. Подправилото по
+        партида 6500 спря да вижда търсенето от МО без партида, а основното
+        правило по замисъл мълчи (горе) ⇒ никой не поръчваше: 578 профила.
+
+        Поема го ЕДИНСТВЕНОТО подправило на основното правило (576 от 578 в
+        dev19) — дължината по подразбиране. При две и повече подправила кое
+        да поеме не се гадае: остава поведението на 19 (виж ADR).
+        """
+        self.ensure_one()
+        return bool(self.lot_id and self.parent_id and len(self.parent_id.child_ids) == 1)
+
+    def _other_lots_on_hand(self):
+        """Наличното на ДРУГИТЕ партиди в мястото на правилото.
+
+        Контекстът на подправилото-поемач е без `lot_id` (иначе движенията се
+        губят), а наличността трябва да остане само на неговата партида —
+        точно както в 18: наличност по партида + всички движения.
+        """
+        self.ensure_one()
+        ctx = super()._get_product_context()
+        product = self.product_id
+        return (product.with_context(ctx).qty_available
+                - product.with_context(dict(ctx, lot_id=self.lot_id.id)).qty_available)
+
+    def _compute_qty(self):
+        super()._compute_qty()
+        for op in self.filtered(lambda o: o.product_id and o.location_id and o._lot_catchall()):
+            other = op._other_lots_on_hand()
+            op.qty_on_hand -= other
+            op.qty_forecast -= other
 
     # ---------------------------------------------------------------- existing pending-move lots
 
