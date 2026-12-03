@@ -38,7 +38,8 @@ class ReportBomStructure(models.AbstractModel):
         res["qty_with_loss"] = line_quantity * factor if factor > 0.0 else 0.0
         res["loss_qty"] = line_quantity * loss
         if line_quantity:
-            unit_cost = res["prod_cost"] / line_quantity
+            # 19: стандартът вече не дава prod_cost за реда — цената на реда е bom_cost
+            unit_cost = res.get("prod_cost", res.get("bom_cost", 0.0)) / line_quantity
         else:
             unit_cost = 0.0
         res["loss_cost"] = res["currency"].round(unit_cost * res["loss_qty"])
@@ -63,7 +64,7 @@ class ReportBomStructure(models.AbstractModel):
                     "quantity_on_hand": bom_line["quantity_on_hand"],
                     "producible_qty": bom_line.get("producible_qty", False),
                     "uom": bom_line["uom_name"],
-                    "prod_cost": bom_line["prod_cost"],
+                    "prod_cost": bom_line.get("prod_cost", bom_line.get("bom_cost", 0.0)),
                     "bom_cost": bom_line["bom_cost"],
                     "loss": bom_line.get("loss", 0.0),
                     "qty_with_loss": bom_line.get("qty_with_loss", bom_line["quantity"]),
@@ -137,7 +138,7 @@ class ReportBomStructure(models.AbstractModel):
                         "type": "byproduct",
                         "quantity": byproduct["quantity"],
                         "uom": byproduct["uom_name"],
-                        "prod_cost": byproduct["prod_cost"],
+                        "prod_cost": byproduct.get("prod_cost", byproduct.get("bom_cost", 0.0)),
                         "bom_cost": byproduct["bom_cost"],
                         "level": level + 1,
                         "visible": byproducts_unfolded,

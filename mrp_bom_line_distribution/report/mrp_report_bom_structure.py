@@ -62,7 +62,7 @@ class ReportBomStructure(models.AbstractModel):
                     "quantity_on_hand": bom_line["quantity_on_hand"],
                     "producible_qty": bom_line.get("producible_qty", False),
                     "uom": bom_line["uom_name"],
-                    "prod_cost": bom_line["prod_cost"],
+                    "prod_cost": bom_line.get("prod_cost", bom_line.get("bom_cost", 0.0)),
                     "bom_cost": bom_line["bom_cost"],
                     "distribution_coefficient": bom_line.get(
                         "distribution_coefficient", 0.0
@@ -144,7 +144,7 @@ class ReportBomStructure(models.AbstractModel):
                         "type": "byproduct",
                         "quantity": byproduct["quantity"],
                         "uom": byproduct["uom_name"],
-                        "prod_cost": byproduct["prod_cost"],
+                        "prod_cost": byproduct.get("prod_cost", byproduct.get("bom_cost", 0.0)),
                         "bom_cost": byproduct["bom_cost"],
                         "level": level + 1,
                         "visible": byproducts_unfolded,

@@ -4,7 +4,7 @@
 {
     "name": "MRP BoM Line Distribution",
     "summary": "Manage distribution coefficients on BoM lines",
-    "version": "19.0.1.0.0",
+    "version": "19.0.1.0.1",
     "author": "vladimirov.rosen@gmail.com",
     "category": "Manufacturing",
     "depends": [

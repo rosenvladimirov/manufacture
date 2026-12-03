@@ -82,7 +82,7 @@ patch(BomOverviewLine.prototype, {
         this.lossQtyState.value = baseQty * (1 + lossRatio);
         this.lossPercentState.value = lossPercent;
         if (this.data.quantity) {
-            const unitCost = this.data.prod_cost / this.data.quantity;
+            const unitCost = (this.data.prod_cost ?? this.data.bom_cost ?? 0) / this.data.quantity;
             this.lossCostState.value = unitCost * baseQty * lossRatio;
         } else {
             this.lossCostState.value = 0;
@@ -113,7 +113,7 @@ patch(BomOverviewLine.prototype, {
             const lossRatio = lossPercent / 100;
             this.lossQtyState.value = baseQty * (1 + lossRatio);
             if (this.data.quantity) {
-                const unitCost = this.data.prod_cost / this.data.quantity;
+                const unitCost = (this.data.prod_cost ?? this.data.bom_cost ?? 0) / this.data.quantity;
                 this.lossCostState.value = unitCost * baseQty * lossRatio;
             } else {
                 this.lossCostState.value = 0;
