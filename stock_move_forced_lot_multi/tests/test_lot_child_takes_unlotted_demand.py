@@ -74,3 +74,39 @@ class TestLotChildTakesUnlottedDemand(TransactionCase):
             'product_min_qty': 0, 'product_max_qty': 0, 'trigger': 'manual'})
         self.parent.invalidate_recordset()
         self.assertEqual(self._fresh(self.child), 0.0, 'при две подправила едното си присвои търсенето')
+
+
+@tagged('post_install', '-at_install')
+class TestLotChildRoundsByTheParentPackage(TransactionCase):
+    """Любо, 180506: подправилото поръчва на кашоните на основното, ако основното ги има."""
+
+    @classmethod
+    def setUpClass(cls):
+        super().setUpClass()
+        cls.wh = cls.env['stock.warehouse'].search([('company_id', '=', cls.env.company.id)], limit=1)
+        cls.stock = cls.wh.lot_stock_id
+        metre = cls.env.ref('uom.product_uom_meter')
+        cls.box = cls.env['uom.uom'].create({'name': 'T305 каса 546 м', 'relative_factor': 546.0,
+                                             'relative_uom_id': metre.id})
+        cls.bar_uom = cls.env['uom.uom'].create({'name': 'T305 прът 6,5 м', 'relative_factor': 6.5,
+                                                 'relative_uom_id': metre.id})
+        cls.bar = cls.env['product.product'].create({
+            'name': 'T305 frame', 'is_storable': True, 'tracking': 'lot', 'uom_id': metre.id})
+        cls.lot = cls.env['stock.lot'].create({'name': '6500', 'product_id': cls.bar.id,
+                                               'company_id': cls.env.company.id})
+        OP = cls.env['stock.warehouse.orderpoint']
+        cls.parent = OP.create({'name': 'T305', 'product_id': cls.bar.id, 'warehouse_id': cls.wh.id,
+                                'location_id': cls.stock.id, 'trigger': 'manual'})
+        cls.child = OP.create({'name': 'T305 / 6500', 'parent_id': cls.parent.id, 'lot_id': cls.lot.id,
+                               'product_id': cls.bar.id, 'warehouse_id': cls.wh.id,
+                               'location_id': cls.stock.id, 'trigger': 'manual'})
+        cls.child.replenishment_uom_id = cls.bar_uom
+
+    def test_the_child_rounds_by_the_parent_box(self):
+        self.parent.replenishment_uom_id = self.box
+        self.assertAlmostEqual(self.child._get_multiple_rounded_qty(1230.97), 1638.0, places=2,
+                               msg="подправилото не закръгли по кашоните на основното")
+
+    def test_without_a_parent_box_the_bar_stays(self):
+        self.parent.replenishment_uom_id = False
+        self.assertAlmostEqual(self.child._get_multiple_rounded_qty(1230.97), 1235.0, places=2)

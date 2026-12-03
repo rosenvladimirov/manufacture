@@ -302,6 +302,22 @@ class StockWarehouseOrderpoint(models.Model):
             qty_in_progress_by_orderpoint=qty_in_progress_by_orderpoint,
         )
 
+    def _get_multiple_rounded_qty(self, qty_to_order):
+        """Кратното на подправилото по партида — от ОСНОВНОТО правило, ако то има (Любо, 180506).
+
+        Кратното идва от опаковката на доставчика, ако има такава, иначе е прътът:
+        PLPWZ.70.111 — основно „Каса 84×6,5 м“ (546 м), подправило 6500 „Bar 6.5m“ ⇒
+        поръчва се на цели каси (1 638 м), не на пръти (1 235 м). Основното без мярка
+        (PLAWC 38/45) ⇒ остава прътът на партидата. Същото като в 18 (qty_multiple 546).
+        """
+        multiple = self.parent_id.replenishment_uom_id if self.lot_id and self.parent_id else False
+        if not multiple:
+            return super()._get_multiple_rounded_qty(qty_to_order)
+        uom = self.product_id.uom_id
+        qty = uom._compute_quantity(uom.round(qty_to_order), multiple)
+        qty = fields.Float.round(qty, precision_digits=0, rounding_method="UP")
+        return multiple._compute_quantity(qty, uom)
+
     def _get_product_context(self):
         """Scope stock reads to this lot for child orderpoints.
 
