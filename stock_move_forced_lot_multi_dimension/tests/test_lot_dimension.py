@@ -179,3 +179,11 @@ class TestLotDimension(TransactionCase):
         pcs = self._move(self.glass, 0.32, self.uom_m2, glass).lot_pcs_qty
         self.assertNotEqual(pcs, round(pcs), "голямото отклонение не бива да се закръгля")
 
+    def test_purchase_line_pieces_round_within_the_unit_precision(self):
+        """Същото и в реда на поръчката (Влади, 07.12)."""
+        glass = self._lot(self.glass, "G-530P", width=530.0, height=560.0)
+        line = self._line(self.glass, 0.30, self.uom_m2, forced_lot_ids=[(6, 0, glass.ids)])
+        self.assertEqual(line.lot_pcs_qty, 1.0)
+        line = self._line(self.glass, 0.32, self.uom_m2, forced_lot_ids=[(6, 0, glass.ids)])
+        self.assertNotEqual(line.lot_pcs_qty, round(line.lot_pcs_qty))
+

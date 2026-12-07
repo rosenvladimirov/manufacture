@@ -128,7 +128,8 @@ class PurchaseOrderLine(models.Model):
                 qty_sqm = line.product_uom_id._compute_quantity(
                     line.product_qty or 0.0, square_meter_uom, round=False
                 )
-                line.lot_pcs_qty = qty_sqm / lot_area_sqm
+                line.lot_pcs_qty = self._round_pieces(
+                    qty_sqm / lot_area_sqm, line.product_uom_id, square_meter_uom, lot_area_sqm)
                 continue
 
             if self._uom_is_related(line.product_uom_id, meter_uom):
@@ -140,10 +141,25 @@ class PurchaseOrderLine(models.Model):
                 qty_m = line.product_uom_id._compute_quantity(
                     line.product_qty or 0.0, meter_uom, round=False
                 )
-                line.lot_pcs_qty = qty_m / bar_length_m
+                line.lot_pcs_qty = self._round_pieces(
+                    qty_m / bar_length_m, line.product_uom_id, meter_uom, bar_length_m)
                 continue
 
             line.lot_pcs_qty = 0.0
+
+    @api.model
+    def _round_pieces(self, pcs, uom, base_uom, size):
+        """Бройките до цяло, когато отклонението е в точността на мярката.
+
+        Влади (Теолино, 07.12.2026): 0,30 m² (закръглено от 0,2968) ÷ 0,2968 = 1,01 бр.
+        Отклонение до половин стъпка на ``uom`` (в ``base_uom``) ÷ ``size`` е цяла бройка;
+        по-голямо остава дробно — сигнал за грешно количество.
+        """
+        if not size or not uom:
+            return pcs
+        tolerance = uom._compute_quantity(uom.rounding / 2, base_uom, round=False) / size
+        whole = round(pcs)
+        return whole if abs(pcs - whole) <= tolerance + 1e-9 else pcs
 
     def _update_qty_from_lots_if_area(self, vals):
         """Ако единицата е от семейството на m² и има ширина и височина,

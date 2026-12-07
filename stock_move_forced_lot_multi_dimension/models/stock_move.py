@@ -53,12 +53,6 @@ class StockMove(models.Model):
                 else:
                     continue
                 pcs = uom._compute_quantity(qty or 0.0, base, round=False) / size
-                # Влади, 07.12: 0,30 m² (закръглено от 0,2968) ÷ 0,2968 = 1,01 бр. —
-                # отклонение в рамките на точността на мярката е цяла бройка;
-                # по-голямо остава дробно (сигнал за грешно количество)
-                tolerance = uom._compute_quantity(uom.rounding / 2, base, round=False) / size
-                whole = round(pcs)
-                if abs(pcs - whole) <= tolerance + 1e-9:
-                    pcs = whole
-                total += pcs
+                # цяла бройка в точността на мярката — правилото е на реда на покупката
+                total += Line._round_pieces(pcs, uom, base, size)
             move.lot_pcs_qty = total
