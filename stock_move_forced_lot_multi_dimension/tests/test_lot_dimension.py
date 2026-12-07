@@ -171,3 +171,11 @@ class TestLotDimension(TransactionCase):
         self.assertIn("o_lot_pcs_qty", html, "бройките не са в отчета")
         self.assertRegex(html, r"o_lot_pcs_qty[^>]*>\s*20\s*<span>pcs</span>")
 
+    def test_pieces_round_within_the_unit_precision(self):
+        """Влади, 07.12: стъклопакет 530×560 (0,2968 m²), количеството 0,30 m² е
+        закръглено — това е 1 бройка, не 1,01; 0,32 m² е грешка и остава дробно."""
+        glass = self._lot(self.glass, "G-530", width=530.0, height=560.0)
+        self.assertEqual(self._move(self.glass, 0.30, self.uom_m2, glass).lot_pcs_qty, 1.0)
+        pcs = self._move(self.glass, 0.32, self.uom_m2, glass).lot_pcs_qty
+        self.assertNotEqual(pcs, round(pcs), "голямото отклонение не бива да се закръгля")
+

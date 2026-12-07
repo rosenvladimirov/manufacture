@@ -14,7 +14,8 @@ class StockMove(models.Model):
         digits=(16, 2),
         compute="_compute_lot_pcs_qty",
         help="Pieces by the size of the lots: square metres over the area of one piece, "
-        "metres over the length of one bar. A fraction is shown as it is, not rounded.",
+        "metres over the length of one bar. Rounded to a whole piece when the difference "
+        "is within the rounding of the unit; a bigger fraction is shown as it is.",
     )
 
     @api.depends(
@@ -46,7 +47,18 @@ class StockMove(models.Model):
                 if not uom or not lot.width:
                     continue
                 if Line._uom_is_related(uom, square) and lot.height:
-                    total += uom._compute_quantity(qty or 0.0, square, round=False) / (lot.width * lot.height / 1e6)
+                    base, size = square, lot.width * lot.height / 1e6
                 elif Line._uom_is_related(uom, meter):
-                    total += uom._compute_quantity(qty or 0.0, meter, round=False) / (lot.width / 1000)
+                    base, size = meter, lot.width / 1000
+                else:
+                    continue
+                pcs = uom._compute_quantity(qty or 0.0, base, round=False) / size
+                # Влади, 07.12: 0,30 m² (закръглено от 0,2968) ÷ 0,2968 = 1,01 бр. —
+                # отклонение в рамките на точността на мярката е цяла бройка;
+                # по-голямо остава дробно (сигнал за грешно количество)
+                tolerance = uom._compute_quantity(uom.rounding / 2, base, round=False) / size
+                whole = round(pcs)
+                if abs(pcs - whole) <= tolerance + 1e-9:
+                    pcs = whole
+                total += pcs
             move.lot_pcs_qty = total
