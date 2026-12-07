@@ -28,3 +28,8 @@ msgstr ""
 "Бройки по размера на лотовете: квадратните метри през площта на една бройка,"
 " метрите през дължината на един прът. Дробната част се показва както е, без"
 " закръгляне."
+
+#. module: stock_move_forced_lot_multi_dimension
+#: model_terms:ir.ui.view,arch_db:stock_move_forced_lot_multi_dimension.report_picking_lot_pieces
+msgid "pcs"
+msgstr "бр."

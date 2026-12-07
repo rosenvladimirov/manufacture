@@ -1,0 +1,14 @@
+<?xml version="1.0" encoding="utf-8"?>
+<odoo>
+    <!-- Влади (Теолино, 07.12.2026): в „Picking Operations“ и бройките под
+         количеството в m² / m — стъклопакетите се броят на ръка при приемане.
+         Дробно число излиза както е (виж lot_pcs_qty). -->
+    <template id="report_picking_lot_pieces" inherit_id="stock.report_picking">
+        <xpath expr="//td[hasclass('o_td_quantity')]" position="inside">
+            <div t-if="move.lot_pcs_qty" class="text-nowrap fw-bold o_lot_pcs_qty">
+                <t t-out="int(move.lot_pcs_qty) if move.lot_pcs_qty == int(move.lot_pcs_qty) else format_number(move.lot_pcs_qty)"/>
+                <span>pcs</span>
+            </div>
+        </xpath>
+    </template>
+</odoo>

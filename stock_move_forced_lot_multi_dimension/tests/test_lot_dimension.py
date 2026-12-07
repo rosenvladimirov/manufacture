@@ -154,3 +154,20 @@ class TestLotDimension(TransactionCase):
         } for lot in a | b])
         # 2 / 0.5 + 2 / 1.0
         self.assertAlmostEqual(move.lot_pcs_qty, 6.0)
+
+    def test_picking_operations_prints_the_pieces(self):
+        """Влади, 07.12: „Picking Operations“ печата и бройките под количеството."""
+        wh = self.env["stock.warehouse"].search([("company_id", "=", self.env.company.id)], limit=1)
+        glass = self._lot(self.glass, "G-R", width=1000.0, height=500.0)
+        move = self._move(self.glass, 10.0, self.uom_m2, glass)
+        picking = self.env["stock.picking"].create({
+            "picking_type_id": wh.in_type_id.id,
+            "location_id": move.location_id.id, "location_dest_id": move.location_dest_id.id,
+        })
+        move.picking_id = picking
+        picking.action_confirm()
+        html = self.env["ir.actions.report"]._render_qweb_html(
+            "stock.action_report_picking", picking.ids)[0].decode()
+        self.assertIn("o_lot_pcs_qty", html, "бройките не са в отчета")
+        self.assertRegex(html, r"o_lot_pcs_qty[^>]*>\s*20\s*<span>pcs</span>")
+

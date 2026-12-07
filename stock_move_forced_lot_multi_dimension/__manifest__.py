@@ -4,7 +4,7 @@
 {
     "name": "Stock Move Forced Lot Multi - Dimensions",
     "summary": "Add lot dimensions (width/height/thickness) and pieces calculation to PO lines",
-    "version": "19.0.1.3.0",
+    "version": "19.0.1.3.1",
     "category": "Warehouse Management",
     "website": "https://github.com/OCA/stock-logistics-workflow",
     "author": "Your Company, Odoo Community Association (OCA)",
@@ -19,5 +19,6 @@
         "views/stock_lot_views.xml",
         "views/purchase_order_views.xml",
         "views/stock_picking_views.xml",
+        "views/report_stockpicking_operations.xml",
     ],
 }
