@@ -4,6 +4,18 @@ All notable changes to this module will be documented in this file.
 
 The format is based on [Keep a Changelog](https://keepachangelog.com/).
 
+## [19.0.2.35.1] - 2026-12-07
+
+### Fixed
+- Диаграмата (Gantt) на производствените поръчки гърмеше с `KeyError:
+  'preparation'`, щом в периода има МО в подготовка: речникът на
+  `mrp_workorder` (EE) за `state_color` не знае нашето състояние.
+  „Подготовка“ вече е оранжева (2), останалите състояния — по стандарта.
+  Поправката е в `_compute_field_value`, а не в `_compute_state_color`, за да
+  не зависи от реда на зареждане спрямо `mrp_workorder`, който НЕ е в
+  depends; без него кодът не се задейства. Временното копие в
+  `teolino_mrp_shop_planning` 19.0.1.11.2 може да се махне. Без миграция.
+
 ## [19.0.2.34.1] - 2026-11-29
 
 ### Fixed
