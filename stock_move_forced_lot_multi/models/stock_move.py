@@ -9,7 +9,12 @@
 # Unless you hold a valid commercial license, your use of this file is governed
 # by the AGPL-3.0-or-later.
 
-from odoo import api, fields, models
+import logging
+
+from odoo import Command, api, fields, models
+from odoo.tools.float_utils import float_compare, float_round
+
+_logger = logging.getLogger(__name__)
 
 
 class StockMove(models.Model):
@@ -29,6 +34,14 @@ class StockMove(models.Model):
         help="Lots that must be used for this move. "
         "When set, the move will only accept these specific lots.",
         copy=True,
+    )
+
+    forced_lot_reserve_only = fields.Boolean(
+        string="Reserve Forced Lots Only",
+        copy=True,
+        help="Set when the move takes its forced lot from stock or from an open "
+        "purchase instead of buying it again. The reservation then takes only "
+        "the forced lots of the move.",
     )
 
     def _prepare_procurement_values(self):
@@ -137,6 +150,357 @@ class StockMove(models.Model):
                     "quantity": qty_per_lot,
                     "company_id": move.company_id.id,
                 })
+
+    # ------------------------------------------------------------ наличност по лот
+    #
+    # Бъг (3), Теолино dev19, 08.12 (S26-003564-2 → P00160): MTO ход с форсиран
+    # лот винаги набавя цялото си количество (stock/models/stock_move.py,
+    # _action_confirm) — ядрото гледа наличност само при mts_else_mto и то по
+    # продукт, не по лот. Така лот, който вече е на склад свободен или е на
+    # отворена покупка, се купува втори път.
+    #
+    # Тук, ПРЕДИ ядрото: за всеки чернови MTO ход с ЕДИН форсиран лот
+    # смятаме свободното по този лот (свободни кванти + свободно входящо −
+    # нерезервираното търсене на другите ходове за същия лот от същото място)
+    # и покриваме от него. Покритото става make_to_stock (резервира само
+    # лота си), набавя се само недостигът.
+    #
+    # Ревю 08.12:
+    # - входящото се брои само ако покупката СТИГА до мястото на хода
+    #   (иначе ход от Pre-Production или от рафт без push чака вечно);
+    # - частта, покрита от покупка, се закача към реда (move_dest_ids) —
+    #   като сливането на ядрото: отказ/изтриване на покупката я връща по
+    #   правилата на purchase_stock, търсенето се вижда на реда, а при
+    #   потвърждаване ядрото я свързва с приемането;
+    # - покритото от склада и покритото от всеки ред са ОТДЕЛНИ ходове.
+
+    def _action_confirm(self, merge=True, merge_into=False, create_proc=True):
+        extra = self.env["stock.move"]
+        if create_proc and not self.env.context.get("forced_lot_skip_supply_check"):
+            extra = self._forced_lot_cover_from_supply()
+        return super(StockMove, self | extra)._action_confirm(
+            merge=merge, merge_into=merge_into, create_proc=create_proc
+        )
+
+    def _forced_lot_supply_candidates(self):
+        """Ходовете, за които се гледа наличността по лот преди набавянето."""
+        return self.filtered(
+            lambda m: m.state == "draft"
+            and m.procure_method == "make_to_order"
+            and not m.move_orig_ids
+            and len(m.forced_lot_ids) == 1
+            and m.product_id.is_storable
+            and m.product_id.tracking != "none"
+            and m.location_id.usage == "internal"
+            and not m.location_id.should_bypass_reservation()
+            and m.product_uom.compare(m.product_uom_qty, 0.0) > 0
+        )
+
+    def _forced_lot_cover_from_supply(self):
+        """Покрива MTO ходове с форсиран лот от свободното по лота.
+
+        Търсенето се взима първо от свободния склад, после от излишъка на
+        отворените покупки (по ред). Всяка покрита част е отделен
+        make_to_stock ход с forced_lot_reserve_only; частта от покупка се
+        закача към реда ѝ. Недостигът остава на оригиналния MTO ход и се
+        набавя от ядрото. Ако недостиг няма, оригиналният ход поема
+        последната покрита част.
+
+        Връща новите ходове, които трябва да се потвърдят заедно със self.
+        """
+        new_moves = self.env["stock.move"]
+        # „изяденото“ в тази партида: ходовете още са чернови и не се виждат
+        # като търсене в базата
+        consumed_stock = {}  # (място, продукт, лот) → количество
+        consumed_line = {}  # ред на покупка → количество
+        links = []  # (ход, ред на покупка) — закачат се след цикъла
+        for move in self._forced_lot_supply_candidates():
+            lot = move.forced_lot_ids
+            product = move.product_id
+            rounding = product.uom_id.rounding
+            key = (move.location_id.id, product.id, lot.id)
+            free_stock, incoming = move._forced_lot_supply_breakdown(lot)
+            free_stock -= consumed_stock.get(key, 0.0)
+
+            demand = move.product_qty
+            rest = demand
+            parts = []  # (количество в мярката на продукта, ред или False)
+            take = float_round(max(min(rest, free_stock), 0.0), precision_rounding=rounding)
+            if float_compare(take, 0.0, precision_rounding=rounding) > 0:
+                parts.append((take, False))
+                rest -= take
+            for line, surplus in incoming:
+                if float_compare(rest, 0.0, precision_rounding=rounding) <= 0:
+                    break
+                surplus -= consumed_line.get(line.id, 0.0)
+                take = float_round(max(min(rest, surplus), 0.0), precision_rounding=rounding)
+                if float_compare(take, 0.0, precision_rounding=rounding) <= 0:
+                    continue
+                parts.append((take, line))
+                rest -= take
+            if not parts:
+                continue
+            for qty, line in parts:
+                if line:
+                    consumed_line[line.id] = consumed_line.get(line.id, 0.0) + qty
+                else:
+                    consumed_stock[key] = consumed_stock.get(key, 0.0) + qty
+
+            shortfall = float_round(max(rest, 0.0), precision_rounding=rounding)
+            no_shortfall = float_compare(shortfall, 0.0, precision_rounding=rounding) <= 0
+            own_part = parts.pop() if no_shortfall else None
+            for qty, line in parts:
+                qty_uom = product.uom_id._compute_quantity(
+                    qty, move.product_uom, rounding_method="HALF-UP"
+                )
+                vals = move.copy_data(move._prepare_move_split_vals(qty_uom))[0]
+                vals.update({
+                    "procure_method": "make_to_stock",
+                    "forced_lot_reserve_only": True,
+                })
+                move.product_uom_qty = move.product_uom_qty - qty_uom
+                part_move = self.env["stock.move"].create(vals)
+                new_moves |= part_move
+                if line:
+                    links.append((part_move, line))
+            if own_part:
+                move.write({
+                    "procure_method": "make_to_stock",
+                    "forced_lot_reserve_only": True,
+                })
+                if own_part[1]:
+                    links.append((move, own_part[1]))
+            _logger.info(
+                "Forced lot %s of %s: move %s takes %s from free stock and %s from "
+                "open purchase lines %s, procures the shortfall %s",
+                lot.display_name, product.display_name, move.id,
+                sum(q for q, line in parts + [own_part or (0.0, False)] if not line),
+                sum(q for q, line in parts + [own_part or (0.0, False)] if line),
+                [line.id for _q, line in parts + [own_part or (0.0, False)] if line],
+                shortfall,
+            )
+        for part_move, line in links:
+            # както сливането в stock.rule._update_purchase_order_line на
+            # purchase_stock: ходът става „надолу“ от реда
+            line.sudo().move_dest_ids = [Command.link(part_move.id)]
+        return new_moves
+
+    def _forced_lot_po_line_reaches(self, line):
+        """Стига ли стоката от реда до мястото на хода.
+
+        Приемането отива в мястото по подразбиране на типа операция (или в
+        крайното място на реда, ако е под него — purchase_stock
+        _prepare_stock_move_vals); крайното място на реда (от набавянето)
+        стига и с push верига. Ако нито едното не е под мястото на хода,
+        нищо не носи стоката дотам — не се брои (dropship също отпада).
+        """
+        self.ensure_one()
+        order = line.order_id
+        if order.picking_type_id.code != "incoming":
+            return False
+        location = self.location_id
+        dest = self.env["stock.location"].browse(order._get_destination_location())
+        final = line.location_final_id or order._get_final_location_record()
+        return any(loc and loc._child_of(location) for loc in (dest, final))
+
+    def _forced_lot_supply_breakdown(self, lot):
+        """Свободното по лота за този ход, в мярката на продукта.
+
+        Връща (свободен склад, [(ред на покупка, излишък), ...]):
+
+        - свободни кванти (количество − резервирано) под мястото на хода,
+          без поддървото на дестинацията му;
+        - излишък по отворени покупки с ТОЧНО този лот, които стигат до
+          мястото на хода: неполученото минус нерезервираното търсене на
+          ходовете, които редът вече захранва (move_dest_ids). Търсенето им
+          над неполученото (редът е получен, стоката им е на склад) се брои
+          срещу склада;
+        - минус нерезервираното търсене на другите отворени ходове за лота от
+          същото място, които не чакат своя верига и не са закачени към
+          покупка (другите МО-та) — първо от склада, остатъкът от входящото.
+          Ход с няколко лота се брои с цялото си търсене към всеки от тях
+          — по-скоро купуваме, отколкото да вземем чуждото.
+        """
+        self.ensure_one()
+        product = self.product_id
+        location = self.location_id
+        rounding = product.uom_id.rounding
+        dest_path = self.location_dest_id.parent_path or "/-/"
+
+        quants = self.env["stock.quant"].sudo().search([
+            ("product_id", "=", product.id),
+            ("lot_id", "=", lot.id),
+            ("location_id", "child_of", location.id),
+            ("location_id.usage", "=", "internal"),
+        ])
+        free_stock = sum(
+            q.quantity - q.reserved_quantity
+            for q in quants
+            if not (q.location_id.parent_path or "").startswith(dest_path)
+        )
+
+        incoming = []
+        fed = self.env["stock.move"]
+        # търсенето на захранваните ходове, което неполученото по реда им не
+        # покрива (редът е получен, стоката е на склад) — то е срещу склада
+        overflow = 0.0
+        if "purchase.order.line" in self.env:
+            lines = self.env["purchase.order.line"].sudo().search([
+                ("product_id", "=", product.id),
+                ("forced_lot_ids", "in", lot.ids),
+                ("company_id", "=", self.company_id.id),
+                ("order_id.state", "in", ("draft", "sent", "to approve", "purchase")),
+            ], order="id")
+            for line in lines:
+                feeding = line.move_dest_ids.filtered(
+                    lambda m: m.state not in ("done", "cancel") and m not in self
+                ) - fed
+                # захранваните от покупка не се броят втори път като конкуренти
+                fed |= feeding
+                remaining = max(line.product_uom_id._compute_quantity(
+                    line.product_qty - line.qty_received, product.uom_id, round=False
+                ), 0.0)
+                feeding_need = sum(m._forced_lot_unreserved_qty() for m in feeding)
+                surplus = remaining - feeding_need
+                if float_compare(surplus, 0.0, precision_rounding=rounding) < 0:
+                    overflow -= surplus
+                    continue
+                if line.forced_lot_ids != lot or not self._forced_lot_po_line_reaches(line):
+                    continue
+                if float_compare(surplus, 0.0, precision_rounding=rounding) > 0:
+                    incoming.append((line, surplus))
+
+        others = self.env["stock.move"].sudo().search([
+            ("product_id", "=", product.id),
+            ("forced_lot_ids", "in", lot.ids),
+            # и „assigned“: ход, резервирал ДРУГ лот, още има нужда от този
+            ("state", "in", ("confirmed", "waiting", "partially_available", "assigned")),
+            ("location_id", "child_of", location.id),
+            ("id", "not in", self.ids),
+        ]).filtered(
+            lambda m: not m.move_orig_ids.filtered(
+                lambda o: o.state not in ("done", "cancel")
+            )
+            and (m.procure_method == "make_to_stock" or m.move_orig_ids)
+        ) - fed.sudo()
+        competing = sum(m._forced_lot_unreserved_qty() for m in others) + overflow
+
+        free_stock -= competing
+        if float_compare(free_stock, 0.0, precision_rounding=rounding) < 0:
+            deficit = -free_stock
+            free_stock = 0.0
+            left = []
+            for line, surplus in incoming:
+                cut = min(deficit, surplus)
+                deficit -= cut
+                if float_compare(surplus - cut, 0.0, precision_rounding=rounding) > 0:
+                    left.append((line, surplus - cut))
+            incoming = left
+        return free_stock, incoming
+
+    def _forced_lot_free_supply(self, lot):
+        """Свободното по лота за този ход общо (склад + входящо), мярка на продукта."""
+        free_stock, incoming = self._forced_lot_supply_breakdown(lot)
+        return free_stock + sum(surplus for _line, surplus in incoming)
+
+    def _forced_lot_unreserved_qty(self):
+        """Търсенето на хода, което още не е резервирано (мярка на продукта).
+
+        Броят се само редовете с форсиран лот на хода: ред с друг лот (ядрото
+        резервира произволен лот на ход без forced_lot_reserve_only) не
+        покрива нуждата от форсирания.
+        """
+        self.ensure_one()
+        lines = self.move_line_ids
+        if self.forced_lot_ids:
+            lines = lines.filtered(lambda ml: ml.lot_id in self.forced_lot_ids)
+        reserved = sum(lines.mapped("quantity_product_uom"))
+        return max(self.product_qty - reserved, 0.0)
+
+    def _run_procurement(self, old_qties=False):
+        """mrp: промяна на количеството на суровина в потвърдено МО.
+
+        Ядрото (mrp/models/stock_move.py _run_procurement) вика
+        _adjust_procure_method(), което връща покрития make_to_stock ход в
+        MTO по правилото. MTO ход без предшественик никога не резервира —
+        МО-то чака покритото завинаги, а разликата се купува без проверка по
+        лот (ревю 08.12, т. 5).
+
+        Тук покритите ходове (forced_lot_reserve_only, make_to_stock, без
+        верига) не минават през ядрото: остават make_to_stock със старото
+        количество, а увеличението се отделя в нов чернови MTO ход, който
+        минава през същата проверка като потвърждаването (свободното се
+        взима, набавя се само недостигът).
+        """
+        old_qties = old_qties or {}
+        kept = self.filtered(
+            lambda m: m.forced_lot_reserve_only
+            and m.procure_method == "make_to_stock"
+            and not m.move_orig_ids
+            and m.state not in ("draft", "done", "cancel")
+        )
+        res = None
+        if self - kept:
+            res = super(StockMove, self - kept)._run_procurement(old_qties)
+        new_moves = self.env["stock.move"]
+        for move in kept:
+            diff = move.product_uom_qty - old_qties.get(move.id, 0.0)
+            if move.product_uom.compare(diff, 0.0) <= 0:
+                continue
+            vals = move.copy_data(move._prepare_move_split_vals(diff))[0]
+            vals.update({
+                "procure_method": "make_to_order",
+                "forced_lot_reserve_only": False,
+            })
+            move.with_context(no_procurement=True).product_uom_qty = (
+                move.product_uom_qty - diff
+            )
+            new_moves |= self.env["stock.move"].create(vals)
+        if new_moves:
+            # без сливане: сливането пише product_uom_qty на покрития ход, а
+            # записът в потвърдено МО пак вика _run_procurement
+            new_moves._action_confirm(merge=False)
+        kept.filtered(
+            lambda m: m.state in ("confirmed", "partially_available")
+            and (
+                m._should_bypass_reservation()
+                or m.picking_type_id.reservation_method == "at_confirm"
+                or (m.reservation_date and m.reservation_date <= fields.Date.today())
+            )
+        )._action_assign()
+        return res
+
+    def _update_reserved_quantity_vals(
+        self, need, location_id, lot_id=None, package_id=None, owner_id=None, strict=True
+    ):
+        """Ход с forced_lot_reserve_only резервира САМО форсираните си лотове.
+
+        Без това ядрото взима който и да е лот на продукта (стъкло с друг
+        размер), когато ходът вече не е във верига MTO.
+        """
+        if (
+            lot_id
+            or not self.forced_lot_reserve_only
+            or not self.forced_lot_ids
+            or self.product_id.tracking == "none"
+        ):
+            return super()._update_reserved_quantity_vals(
+                need, location_id, lot_id=lot_id, package_id=package_id,
+                owner_id=owner_id, strict=strict,
+            )
+        rounding = self.product_id.uom_id.rounding
+        all_vals, taken = [], 0.0
+        for lot in self.forced_lot_ids:
+            left = need - taken
+            if float_compare(left, 0.0, precision_rounding=rounding) <= 0:
+                break
+            vals, qty = super()._update_reserved_quantity_vals(
+                left, location_id, lot_id=lot, package_id=package_id,
+                owner_id=owner_id, strict=strict,
+            )
+            all_vals += vals
+            taken += qty
+        return all_vals, taken
 
     def action_open_forced_lot_wizard(self):
         self.ensure_one()

@@ -169,6 +169,8 @@ class StockRule(models.Model):
             if product_uom_qty:
                 Usage = self.env.get("logikal.lot.position.usage")
                 position_id = procurement.values.get("logikal_position_id") if procurement.values else None
+                if not position_id and procurement.values:
+                    position_id = self._forced_lot_position_from_chain(procurement.values)
                 if Usage is not None and position_id:
                     pid = position_id.id if hasattr(position_id, "id") else position_id
                     usage = Usage.sudo().search(
@@ -183,6 +185,55 @@ class StockRule(models.Model):
             if po_split_count:
                 return procurement.product_qty / po_split_count
         return 0.0
+
+    @api.model
+    def _forced_lot_position_from_chain(self, values):
+        """Позицията на LogiKal на МО-то надолу по веригата на набавянето.
+
+        Pick ходът към Pre-Production няма logikal_position_id в стойностите
+        си, затова делението падаше на product_uom_qty × final_quantity —
+        ОБЩОТО за лота, не нуждата на това МО (ревю 08.12, т. 3). Тук се
+        върви по move_dest_ids (до 5 нива) до суровия ход на МО-то и се взима
+        позицията на МО-то, ако я има (project_management_logikal).
+        """
+        moves = values.get("move_dest_ids")
+        if not moves or not hasattr(moves, "_name"):
+            return None
+        for _depth in range(5):
+            productions = moves.raw_material_production_id
+            if productions and "logikal_position_id" in productions._fields:
+                positions = productions.logikal_position_id
+                # само еднозначна позиция; иначе — както досега
+                return positions if len(positions) == 1 else None
+            moves = moves.move_dest_ids
+            if not moves:
+                return None
+        return None
+
+    @api.model
+    def _forced_lot_scale_to_demand(self, lot_qtys, demand, rounding):
+        """Мащабира количествата по лот така, че сборът да е ``demand``.
+
+        Пропорционално на изведеното количество за всеки лот; последният
+        лот поема закръглянето. Един лот получава цялото ``demand``.
+        """
+        if len(lot_qtys) == 1:
+            return [(lot_qtys[0][0], demand)]
+        # количествата тук са > 0 (нулевите се прескачат по-горе)
+        derived = sum(qty for _lot, qty in lot_qtys)
+        scaled = []
+        left = demand
+        for index, (lot, qty) in enumerate(lot_qtys):
+            if index == len(lot_qtys) - 1:
+                part = left
+            else:
+                part = float_round(qty * demand / derived, precision_rounding=rounding)
+                left -= part
+            scaled.append((lot, part))
+        return [
+            (lot, part) for lot, part in scaled
+            if float_compare(part, 0.0, precision_rounding=rounding) > 0
+        ]
 
     @api.model
     def _split_forced_lot_procurements(self, procurements):
@@ -247,6 +298,41 @@ class StockRule(models.Model):
                     )
                     continue
                 lot_qtys.append((lot, qty))
+
+            # Бъг (2), Теолино dev19, 08.12 (S26-003564-2 → P00160): когато
+            # всички лотове се отделят (няма какво да остане за родителя) и
+            # количествата им идват от po_split, сборът им трябва да е точно
+            # търсенето на набавянето. Иначе разликата отиваше в родител БЕЗ
+            # лот — ред в покупката без лот, който приемането не може да
+            # валидира. Мерено: pick ходът няма logikal позиция, делението пада
+            # на product_uom_qty × final_quantity (по-малко от бройките) и
+            # остатъкът 27,01 m² на четирите стъкла стана един ред без лот.
+            # Затова: един лот → цялото количество е негово; няколко → само
+            # НЕДОСТИГЪТ се разпределя пропорционално върху тях (мащаб само
+            # нагоре). Сбор над търсенето не се намалява: изведеното
+            # количество без позиция е общото на лота, не нуждата на това МО,
+            # и намалението оставяше лот, нужен само тук, с част от площта си
+            # (ревю 08.12, т. 3) — тогава поведението е старото, родителят
+            # отпада.
+            if (
+                lot_qtys
+                and not remaining_lots
+                and all(
+                    lot.po_split and not (lot.force_split and lot.split_buffer_qty)
+                    for lot, _qty in lot_qtys
+                )
+                and (
+                    len(lot_qtys) == 1
+                    or float_compare(
+                        sum(qty for _lot, qty in lot_qtys),
+                        procurement.product_qty,
+                        precision_rounding=rounding,
+                    ) < 0
+                )
+            ):
+                lot_qtys = self._forced_lot_scale_to_demand(
+                    lot_qtys, procurement.product_qty, rounding
+                )
 
             split_total_qty = 0.0
             for lot, qty in lot_qtys:

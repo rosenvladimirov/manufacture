@@ -9,7 +9,7 @@ class StockRule(models.Model):
     _inherit = "stock.rule"
 
     @staticmethod
-    def _po_split_total_area(lots):
+    def _po_split_total_area(lots, require_usage=False):
         """Връща общата нужда (m²) за po_split лотове = искано == вложено.
 
         Количеството за всеки лот = product_uom_qty × Σ(usage.pieces по всички
@@ -24,6 +24,10 @@ class StockRule(models.Model):
 
         Връща None ако нито един лот няма po_split, или ако сумата е <= 0 —
         caller fallback-ва към стандартното поведение на purchase_stock.
+
+        ``require_usage`` — None и когато някой po_split лот няма usage
+        записи: final_quantity брои по-малко (лот 928: 2 срещу 10 бройки) и
+        като таван би изрязал законна нужда (ревю 08.12, т. 4).
         """
         # po_split идва от stock_move_forced_lot_multi (19.0.4.3.1 вече го
         # носи — models/stock_lot.py); проверката остава като защита при
@@ -45,6 +49,8 @@ class StockRule(models.Model):
                 pieces = sum(usages.mapped("pieces"))
             # Fallback само ако няма usage записи за този лот
             if not pieces:
+                if require_usage:
+                    return None
                 pieces = getattr(lot, "final_quantity", 0.0) or 0.0
             total += uom_qty * pieces
         if total <= 0:
@@ -59,19 +65,20 @@ class StockRule(models.Model):
     def _update_purchase_order_line(
         self, product_id, product_qty, product_uom, company_id, values, line
     ):
-        """SET (а не accumulate) product_qty за po_split лотове.
+        """Сливане в съществуващ ред за po_split лотове: натрупване с ТАВАН.
 
-        Стандартното поведение на purchase_stock е
-        ``line.product_qty + procurement_uom_po_qty``. За glass лотове с
-        po_split=True това дава грешен резултат, защото procurement_qty идва
-        от per-MO позиция, а PO ред-ът трябва да отразява общата площ
-        на лота — независимо колко procurements/MOs минават през него
-        (две позиции, споделящи лот → final_quantity натрупва, parent_qty
-        не).
+        До 19.0.1.3.3 количеството на реда се ЗАМЕНЯШЕ с общата площ на лота
+        (Σ product_uom_qty × usage.pieces) — каквото и да е търсенето. Така
+        покупката винаги взимаше целия лот, дори когато част от него е на
+        склад или на отворена покупка (бъг 3, Теолино dev19, 08.12,
+        S26-003564-2 → P00160).
 
-        Override-ът заменя product_qty с lot total m²
-        (Σ product_uom_qty × final_quantity по всички po_split лотове на
-        линията — incoming + вече прикачени).
+        Сега: ядрото натрупва (ред + набавяне), а общата площ на лота е само
+        таван — повторно набавяне за същия лот (напр. ново потвърждаване на
+        МО) не надува реда над лота. Ред, който вече е над тавана, не се
+        намалява. Таванът важи само когато площта идва от usage записите на
+        ВСИЧКИ лотове; по final_quantity (брои по-малко) таван няма — чисто
+        натрупване като в ядрото (ревю 08.12, т. 4).
         """
         res = super()._update_purchase_order_line(
             product_id, product_qty, product_uom, company_id, values, line,
@@ -83,7 +90,9 @@ class StockRule(models.Model):
                 all_lots = all_lots | incoming
             else:
                 all_lots = all_lots | self.env["stock.lot"].browse(list(incoming))
-        total_area = self._po_split_total_area(all_lots)
-        if total_area is not None:
-            res["product_qty"] = total_area
+        total_area = self._po_split_total_area(all_lots, require_usage=True)
+        if total_area is not None and "product_qty" in res:
+            res["product_qty"] = max(
+                line.product_qty, min(res["product_qty"], total_area)
+            )
         return res

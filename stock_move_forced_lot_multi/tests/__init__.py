@@ -12,3 +12,4 @@
 from . import test_forced_lot_multi
 from . import test_bar_po_without_lot
 from . import test_lot_child_takes_unlotted_demand
+from . import test_forced_lot_procurement_supply
