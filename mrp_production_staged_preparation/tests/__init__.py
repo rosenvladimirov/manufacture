@@ -17,3 +17,4 @@ from . import test_prepare_in_background
 from . import test_cutting_topup
 from . import test_prep_failure_does_not_hide_the_cause
 from . import test_preparation_state_color
+from . import test_clear_not_eligible_message

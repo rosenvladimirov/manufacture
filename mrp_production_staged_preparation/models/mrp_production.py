@@ -2428,6 +2428,57 @@ class MrpProduction(models.Model):
         owners |= moves.staged_offcut_production_id
         return owners
 
+    # Любо 08.12: „направете го да казва по-ясно какъв му е проблемът“ —
+    # вместо общото „никоя не е в Подготовка“ съобщението изрежда всяка
+    # поръчка и защо точно не става (приключена, още непланирана, вече
+    # подготвена…), за да е ясно какво да се направи.
+    _STAGED_REASON_LIMIT = 15
+
+    def _staged_not_eligible_reason(self, mode):
+        """Защо тази поръчка не става за „Подготви“ (mode='prepare') или за
+        „Откажи подготовката“ (mode='unprepare'); False — става."""
+        self.ensure_one()
+        if self.state == "done":
+            return _("already done")
+        if self.state == "cancel":
+            return _("cancelled")
+        if not self.staged_preparation_enabled:
+            return _("staged preparation is not enabled for its operation "
+                     "type (%s)", self.picking_type_id.display_name or "-")
+        if mode == "prepare":
+            if self.staged_released:
+                return _("already prepared for production")
+            if self.state == "draft":
+                return _("not confirmed yet - confirm it, then plan it")
+            if self.state == "confirmed":
+                return _("not planned yet - plan it first (button Plan)")
+            if self.state != "preparation":
+                state = dict(self._fields["state"]._description_selection(
+                    self.env)).get(self.state, self.state)
+                return _("is already '%s' - preparation is before that", state)
+            return False
+        if not self.staged_released:
+            return _("not prepared - there is nothing to undo")
+        return False
+
+    def _staged_raise_not_eligible(self, mode):
+        lines = []
+        for production in self:
+            reason = production._staged_not_eligible_reason(mode)
+            if reason:
+                lines.append("• %s - %s" % (production.name, reason))
+        more = len(lines) - self._STAGED_REASON_LIMIT
+        lines = lines[:self._STAGED_REASON_LIMIT]
+        if more > 0:
+            lines.append(_("... and %s more", more))
+        if mode == "prepare":
+            head = _("None of the selected manufacturing orders can be "
+                     "prepared for production:")
+        else:
+            head = _("None of the selected manufacturing orders can be "
+                     "unprepared:")
+        raise UserError("%s\n\n%s" % (head, "\n".join(lines)))
+
     def action_unprepare_production_batch(self, target_state="draft"):
         """Откат за МАРКИРАНИТЕ МО-та — огледало на
         ``action_prepare_production_batch``.
@@ -2441,10 +2492,7 @@ class MrpProduction(models.Model):
             and p.staged_released
             and p.state not in ("done", "cancel"))
         if not eligible:
-            raise UserError(_(
-                "None of the selected manufacturing orders can be unprepared. "
-                "They must have staged preparation enabled, be already "
-                "prepared, and not be done or cancelled."))
+            self._staged_raise_not_eligible("unprepare")
         skipped = self - eligible
         if skipped:
             _logger.info(
@@ -2464,10 +2512,7 @@ class MrpProduction(models.Model):
             and p.staged_released
             and p.state not in ("done", "cancel"))
         if not eligible:
-            raise UserError(_(
-                "None of the selected manufacturing orders can be unprepared. "
-                "They must have staged preparation enabled, be already "
-                "prepared, and not be done or cancelled."))
+            self._staged_raise_not_eligible("unprepare")
         return {
             "type": "ir.actions.act_window",
             "name": _("Undo Preparation"),
@@ -2500,10 +2545,7 @@ class MrpProduction(models.Model):
             and not p.staged_released
         )
         if not eligible:
-            raise UserError(_(
-                "None of the selected manufacturing orders is in 'Preparation' "
-                "with staged preparation enabled."
-            ))
+            self._staged_raise_not_eligible("prepare")
 
         # ADR-0098 / ADR-0100: предупрежденията за късните компоненти и
         # разкроят (cross-MO, един за партидата) вървят във фоновата задача.
