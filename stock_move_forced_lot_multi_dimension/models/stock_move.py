@@ -38,18 +38,20 @@ class StockMove(models.Model):
             # редовете с лот: всеки по своя размер; без редове — лотовете на хода, ако са с един размер
             parts = [(line.quantity, line.product_uom_id, line.lot_id) for line in move.move_line_ids if line.lot_id]
             if not parts:
-                lots = move.forced_lot_ids.filtered(lambda lot: lot.width)
-                sizes = {(lot.width, lot.height) for lot in lots}
+                lots = move.forced_lot_ids.filtered(lambda lot: lot._pcs_length_mm())
+                sizes = {(lot._pcs_length_mm(), lot.height) for lot in lots}
                 if len(sizes) == 1:
                     # в 19 stock.move пази единицата в product_uom, а move.line — в product_uom_id
                     parts = [(move.product_uom_qty, move.product_uom, lots[:1])]
             for qty, uom, lot in parts:
-                if not uom or not lot.width:
+                # прътът няма ширина — в метри важи дължината на пръта (Любо 08.12, P00288)
+                length = lot._pcs_length_mm() if lot else 0.0
+                if not uom or not length:
                     continue
-                if Line._uom_is_related(uom, square) and lot.height:
+                if Line._uom_is_related(uom, square) and lot.width and lot.height:
                     base, size = square, lot.width * lot.height / 1e6
                 elif Line._uom_is_related(uom, meter):
-                    base, size = meter, lot.width / 1000
+                    base, size = meter, length / 1000
                 else:
                     continue
                 pcs = uom._compute_quantity(qty or 0.0, base, round=False) / size

@@ -187,3 +187,14 @@ class TestLotDimension(TransactionCase):
         line = self._line(self.glass, 0.32, self.uom_m2, forced_lot_ids=[(6, 0, glass.ids)])
         self.assertNotEqual(line.lot_pcs_qty, round(line.lot_pcs_qty))
 
+
+    def test_bar_lot_without_width_counts_by_bar_length(self):
+        """Любо 08.12 (P00288): лот „6000“ на армировката е само с дължина на пръта, без
+        ширина — „Бройки (изч.)“ стоеше 0. 54 м ÷ 6 м = 9 бр. и в реда, и в хода."""
+        if "bar_length_mm" not in self.env["stock.lot"]._fields:
+            self.skipTest("дължината на пръта идва от разкроя, който тук го няма")
+        lot = self.env["stock.lot"].create(
+            {"product_id": self.bar.id, "name": "6000", "bar_length_mm": 6000.0})
+        line = self._line(self.bar, 54.0, self.uom_m, forced_lot_ids=[(6, 0, lot.ids)])
+        self.assertEqual(line.lot_pcs_qty, 9.0)
+        self.assertEqual(self._move(self.bar, 54.0, self.uom_m, lot).lot_pcs_qty, 9.0)

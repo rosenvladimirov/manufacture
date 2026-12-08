@@ -103,7 +103,10 @@ class PurchaseOrderLine(models.Model):
                 continue
 
             if self._uom_is_related(line.product_uom_id, meter_uom):
-                bar_length_m = lot_width / 1000 if lot_width else 0.0
+                # прътът няма ширина — дължината му е на лота (Любо 08.12, P00288)
+                lengths = {lot._pcs_length_mm() for lot in line.forced_lot_ids} - {0.0}
+                length_mm = lengths.pop() if len(lengths) == 1 else lot_width
+                bar_length_m = length_mm / 1000 if length_mm else 0.0
                 if not bar_length_m:
                     line.lot_pcs_qty = 0.0
                     continue
