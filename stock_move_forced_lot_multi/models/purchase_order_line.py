@@ -37,7 +37,7 @@ class PurchaseOrderLine(models.Model):
     def _onchange_product_standard_lot(self):
         """Ръчно добавен ред взима стандартния лот на продукта (Любо 08.12, P00288)."""
         for line in self:
-            lot = line.product_id.product_tmpl_id.standard_forced_lot_id
+            lot = line.product_id.standard_forced_lot_id
             if lot and not line.forced_lot_ids and line.product_id.tracking == "lot":
                 line.forced_lot_ids = lot
 
@@ -49,7 +49,7 @@ class PurchaseOrderLine(models.Model):
             if vals.get("forced_lot_ids") or not vals.get("product_id") or vals.get("display_type"):
                 continue
             product = Product.browse(vals["product_id"])
-            lot = product.product_tmpl_id.standard_forced_lot_id
+            lot = product.standard_forced_lot_id
             if lot and product.tracking == "lot":
                 vals["forced_lot_ids"] = [(6, 0, lot.ids)]
         return super().create(vals_list)
@@ -144,7 +144,7 @@ class PurchaseOrderLine(models.Model):
         if not forced_lot_ids and product_id.tracking == "lot":
             # без лот от снабдяването — стандартният лот на продукта (Любо 08.12): едно
             # правило за попълване вместо основно + подправило по лот
-            forced_lot_ids = product_id.product_tmpl_id.standard_forced_lot_id or None
+            forced_lot_ids = product_id.standard_forced_lot_id or None
         if forced_lot_ids:
             lot_ids = (
                 forced_lot_ids.ids

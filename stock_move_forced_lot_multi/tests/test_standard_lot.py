@@ -13,7 +13,7 @@ class TestStandardLot(TransactionCase):
             "name": "Bar SL", "is_storable": True, "tracking": "lot"})
         cls.lot = cls.env["stock.lot"].create({"product_id": cls.bar.id, "name": "6000"})
         cls.other = cls.env["stock.lot"].create({"product_id": cls.bar.id, "name": "6500"})
-        cls.bar.product_tmpl_id.standard_forced_lot_id = cls.lot
+        cls.bar.standard_forced_lot_id = cls.lot
 
     def _po_line(self, **extra):
         po = self.env["purchase.order"].create({"partner_id": self.partner.id})
@@ -35,5 +35,11 @@ class TestStandardLot(TransactionCase):
         self.assertEqual(form.record.order_line.forced_lot_ids, self.lot)
 
     def test_product_without_standard_lot_stays_empty(self):
-        self.bar.product_tmpl_id.standard_forced_lot_id = False
+        self.bar.standard_forced_lot_id = False
         self.assertFalse(self._po_line().forced_lot_ids)
+
+    def test_template_mirrors_its_single_variant(self):
+        template = self.bar.product_tmpl_id
+        self.assertEqual(template.standard_forced_lot_id, self.lot)
+        template.standard_forced_lot_id = self.other
+        self.assertEqual(self.bar.standard_forced_lot_id, self.other)

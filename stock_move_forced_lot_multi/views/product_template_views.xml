@@ -8,10 +8,21 @@
         <field name="arch" type="xml">
             <xpath expr="//field[@name='tracking']/.." position="after">
                 <field name="standard_forced_lot_id"
-                       invisible="tracking != 'lot'"
+                       invisible="tracking != 'lot' or product_variant_count &gt; 1"
                        groups="stock.group_production_lot"
                        options="{'no_create': True}"/>
             </xpath>
+        </field>
+    </record>
+    <!-- във формата на варианта полето е на самия вариант — показва се винаги при лот -->
+    <record id="product_product_form_standard_forced_lot" model="ir.ui.view">
+        <field name="name">product.product.form.standard.forced.lot</field>
+        <field name="model">product.product</field>
+        <field name="inherit_id" ref="product.product_normal_form_view"/>
+        <field name="arch" type="xml">
+            <field name="standard_forced_lot_id" position="attributes">
+                <attribute name="invisible">tracking != 'lot'</attribute>
+            </field>
         </field>
     </record>
 </odoo>
