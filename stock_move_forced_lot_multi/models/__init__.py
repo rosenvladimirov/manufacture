@@ -18,3 +18,4 @@ from . import purchase_order_line
 from . import purchase_order
 from . import mrp_production
 from . import mrp_bom
+from . import product_template

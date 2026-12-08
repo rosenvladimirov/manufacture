@@ -33,6 +33,27 @@ class PurchaseOrderLine(models.Model):
         store=False,
     )
 
+    @api.onchange("product_id")
+    def _onchange_product_standard_lot(self):
+        """Ръчно добавен ред взима стандартния лот на продукта (Любо 08.12, P00288)."""
+        for line in self:
+            lot = line.product_id.product_tmpl_id.standard_forced_lot_id
+            if lot and not line.forced_lot_ids and line.product_id.tracking == "lot":
+                line.forced_lot_ids = lot
+
+    @api.model_create_multi
+    def create(self, vals_list):
+        """Ред без лот (импорт, RPC, снабдяване без лот) — стандартният лот на продукта."""
+        Product = self.env["product.product"]
+        for vals in vals_list:
+            if vals.get("forced_lot_ids") or not vals.get("product_id") or vals.get("display_type"):
+                continue
+            product = Product.browse(vals["product_id"])
+            lot = product.product_tmpl_id.standard_forced_lot_id
+            if lot and product.tracking == "lot":
+                vals["forced_lot_ids"] = [(6, 0, lot.ids)]
+        return super().create(vals_list)
+
     @api.depends("forced_lot_ids")
     def _compute_forced_lot_ids_display(self):
         for line in self:
@@ -120,6 +141,10 @@ class PurchaseOrderLine(models.Model):
             po=po,
         )
         forced_lot_ids = values.get("forced_lot_ids")
+        if not forced_lot_ids and product_id.tracking == "lot":
+            # без лот от снабдяването — стандартният лот на продукта (Любо 08.12): едно
+            # правило за попълване вместо основно + подправило по лот
+            forced_lot_ids = product_id.product_tmpl_id.standard_forced_lot_id or None
         if forced_lot_ids:
             lot_ids = (
                 forced_lot_ids.ids
