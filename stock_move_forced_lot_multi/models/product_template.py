@@ -33,6 +33,45 @@ class ProductProduct(models.Model):
         help=HELP,
     )
 
+    def action_fill_standard_forced_lots(self):
+        """„Попълни стандартните лотове“ — пуска се изрично, не при ъпгрейд (Клаудчо, #11105).
+
+        Модулът е общ: при ъпгрейд не пипа данни никъде. Попълва само където изборът е
+        ясен и полето е празно: 1) правилото за попълване има ЕДНО подправило по лот →
+        неговият лот; 2) иначе точно един лот с дължина на прът (`bar_length_mm`).
+        Без избрани продукти — всички.
+        """
+        env = self.env(context=dict(self.env.context, active_test=False))
+        products = self.with_env(env) or env["product.product"].search([("tracking", "=", "lot")])
+        chosen = {}
+        children = env["stock.warehouse.orderpoint"].search([
+            ("parent_id", "!=", False), ("lot_id", "!=", False),
+            ("product_id", "in", products.ids)])
+        for parent in children.parent_id:
+            if len(parent.child_ids) == 1:
+                chosen.setdefault(parent.product_id, set()).add(parent.child_ids.lot_id.id)
+        Lot = env["stock.lot"]
+        if "bar_length_mm" in Lot._fields:
+            by_product = {}
+            for lot in Lot.search([("bar_length_mm", ">", 0), ("product_id", "in", products.ids)]):
+                by_product.setdefault(lot.product_id, set()).add(lot.id)
+            for product, lots in by_product.items():
+                chosen.setdefault(product, lots)
+        filled = 0
+        for product, lots in chosen.items():
+            if product.tracking == "lot" and not product.standard_forced_lot_id and len(lots) == 1:
+                product.standard_forced_lot_id = Lot.browse(lots)
+                filled += 1
+        return {
+            "type": "ir.actions.client",
+            "tag": "display_notification",
+            "params": {
+                "message": self.env._("Standard lot filled on %s product(s).", filled),
+                "type": "success",
+                "sticky": False,
+            },
+        }
+
 
 class ProductTemplate(models.Model):
     _inherit = "product.template"

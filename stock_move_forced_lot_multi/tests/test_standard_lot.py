@@ -43,3 +43,15 @@ class TestStandardLot(TransactionCase):
         self.assertEqual(template.standard_forced_lot_id, self.lot)
         template.standard_forced_lot_id = self.other
         self.assertEqual(self.bar.standard_forced_lot_id, self.other)
+
+    def test_fill_action_takes_the_only_child_rule_lot(self):
+        self.bar.standard_forced_lot_id = False
+        parent = self.env["stock.warehouse.orderpoint"].create({"product_id": self.bar.id})
+        self.env["stock.warehouse.orderpoint"].create({
+            "product_id": self.bar.id, "parent_id": parent.id, "lot_id": self.other.id})
+        self.bar.action_fill_standard_forced_lots()
+        self.assertEqual(self.bar.standard_forced_lot_id, self.other)
+
+    def test_fill_action_keeps_a_chosen_lot(self):
+        self.bar.action_fill_standard_forced_lots()
+        self.assertEqual(self.bar.standard_forced_lot_id, self.lot)
