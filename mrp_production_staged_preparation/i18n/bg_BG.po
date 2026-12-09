@@ -1431,3 +1431,72 @@ msgstr "Презареждане на допълването на разкроя
 #: model_terms:ir.ui.view,arch_db:mrp_production_staged_preparation.res_config_settings_view_form_cutting_topup
 msgid "The cutting top-up may fill the remnants up to the reordering rule's Max plus this percentage (0–50 %)"
 msgstr "Допълването на разкроя може да пълни остатъците до Max на точката за поръчка плюс този процент (0–50 %)"
+
+#. module: mrp_production_staged_preparation
+#. odoo-python
+#: code:addons/mrp_production_staged_preparation/models/mrp_production.py:0
+msgid "already done"
+msgstr "вече е приключена"
+
+#. module: mrp_production_staged_preparation
+#. odoo-python
+#: code:addons/mrp_production_staged_preparation/models/mrp_production.py:0
+msgid "cancelled"
+msgstr "отказана"
+
+#. module: mrp_production_staged_preparation
+#. odoo-python
+#: code:addons/mrp_production_staged_preparation/models/mrp_production.py:0
+#, python-format
+msgid "staged preparation is not enabled for its operation type (%s)"
+msgstr "поетапната подготовка не е включена за вида ѝ операция (%s)"
+
+#. module: mrp_production_staged_preparation
+#. odoo-python
+#: code:addons/mrp_production_staged_preparation/models/mrp_production.py:0
+msgid "already prepared for production"
+msgstr "вече е подготвена за производство"
+
+#. module: mrp_production_staged_preparation
+#. odoo-python
+#: code:addons/mrp_production_staged_preparation/models/mrp_production.py:0
+msgid "not confirmed yet - confirm it, then plan it"
+msgstr "още не е потвърдена — потвърдете я, после я планирайте"
+
+#. module: mrp_production_staged_preparation
+#. odoo-python
+#: code:addons/mrp_production_staged_preparation/models/mrp_production.py:0
+msgid "not planned yet - plan it first (button Plan)"
+msgstr "още не е планирана — първо я планирайте (бутон „Планирай“)"
+
+#. module: mrp_production_staged_preparation
+#. odoo-python
+#: code:addons/mrp_production_staged_preparation/models/mrp_production.py:0
+#, python-format
+msgid "is already '%s' - preparation is before that"
+msgstr "вече е „%s“ — подготовката е преди това"
+
+#. module: mrp_production_staged_preparation
+#. odoo-python
+#: code:addons/mrp_production_staged_preparation/models/mrp_production.py:0
+msgid "not prepared - there is nothing to undo"
+msgstr "не е подготвена — няма какво да се отменя"
+
+#. module: mrp_production_staged_preparation
+#. odoo-python
+#: code:addons/mrp_production_staged_preparation/models/mrp_production.py:0
+#, python-format
+msgid "... and %s more"
+msgstr "… и още %s"
+
+#. module: mrp_production_staged_preparation
+#. odoo-python
+#: code:addons/mrp_production_staged_preparation/models/mrp_production.py:0
+msgid "None of the selected manufacturing orders can be prepared for production:"
+msgstr "Нито една от избраните поръчки за производство не може да се подготви за производство:"
+
+#. module: mrp_production_staged_preparation
+#. odoo-python
+#: code:addons/mrp_production_staged_preparation/models/mrp_production.py:0
+msgid "None of the selected manufacturing orders can be unprepared:"
+msgstr "Нито една от избраните поръчки за производство не може да се върне от подготовка:"
