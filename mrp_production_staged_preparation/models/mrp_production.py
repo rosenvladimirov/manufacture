@@ -1484,6 +1484,51 @@ class MrpProduction(models.Model):
             lambda m: m.location_dest_id == pbm and m.picking_id
             and m.picking_id.state not in ("done", "cancel"))
 
+    def _compute_picking_ids(self):
+        """Поръчката вижда ПфП трансфера и когато редовете ѝ са слети в чужд.
+
+        В 19 ядрото намира трансферите на МО-то само по `production_group_id`
+        на движенията. След сливането на ПфП оцелелият ред носи групата на ЕДНА
+        поръчка ⇒ останалите губеха трансфера от бутона „Transfers“. Следата
+        към ПфП е `staged_pick_move_id` на консумациите — добавяме по нея.
+        Без поетапна подготовка следа няма ⇒ поведението е на ядрото.
+        """
+        super()._compute_picking_ids()
+        for order in self:
+            extra = (order.move_raw_ids.staged_pick_move_id.picking_id
+                     - order.picking_ids)
+            if extra:
+                order.picking_ids |= extra
+                order.delivery_count = len(order.picking_ids)
+
+    @api.model
+    def _staged_merge_pc_moves(self, picking):
+        """Слива редовете на ПфП трансфера до един на материал (+ лот).
+
+        Ключът `staged_pfp_merge` маха production_group_id, fen_root_lot_id и
+        date_deadline от distinct полетата САМО за това сливане (виж
+        `stock.move._merge_move_itemgetter`). forced_lot_ids и design_lot_id
+        остават ⇒ стъкла с различни лотове не се сливат.
+
+        Сумата по продукт не се променя; следата `staged_pick_move_id` се
+        пренасочва към оцелелия ред по-късно (`_staged_repoint_consumptions`).
+        Връща броя слети (изтрити) редове.
+        """
+        live = picking.move_ids.filtered(
+            lambda m: m.state not in ("done", "cancel", "draft"))
+        if len(live) == len(live.product_id):
+            return 0                      # нищо повторено — не пипаме резервацията
+        before = len(picking.move_ids)
+        picking.do_unreserve()
+        picking.move_ids.with_context(staged_pfp_merge=True)._merge_moves()
+        picking.action_assign()           # ре-резервация (+ forced_lot fill)
+        after = len(picking.move_ids)
+        _logger.info(
+            "Staged batch: ПфП %s — #724 merge: %d → %d движения "
+            "(%d продукта)", picking.name, before, after,
+            len(picking.move_ids.product_id))
+        return before - after
+
     @api.model
     def _staged_repoint_consumptions(self, pickings, consumptions):
         """Пренасочва следата на консумациите към живото движение на пика.
@@ -1876,22 +1921,16 @@ class MrpProduction(models.Model):
             if origins:
                 target.origin = ", ".join(origins)[:2000]
             others.filtered(lambda p: not p.move_ids).unlink()
-            # #724: сливаме и движенията per (продукт+лот). Унифицираме
-            # date_deadline (distinct поле — иначе блокира cross-MO merge).
-            deadlines = [d for d in target.move_ids.mapped("date_deadline") if d]
-            if deadlines:
-                target.move_ids.write({"date_deadline": min(deadlines)})
-            # _merge_moves пази forced_lot_ids разделно (forced_lot_multi distinct
-            # поле) → лот-tracked барове НЕ се сливат cross-lot; веригата M→N оцелява.
-            moves_before = len(target.move_ids)
-            target.do_unreserve()
-            target.move_ids._merge_moves()
-            target.action_assign()  # ре-резервация (+ forced_lot fill)
             _logger.info(
-                "Staged batch: %d PC пикинга → 1 агрегиран трансфер %s "
-                "(#724 merge: %d → %d движения)",
-                len(pc_pickings), target.name, moves_before,
-                len(target.move_ids))
+                "Staged batch: %d PC пикинга → 1 агрегиран трансфер %s",
+                len(pc_pickings), target.name)
+        # #724: един ред на материал в ПфП. 🔴 (09.12, Любо, dev19) Дотук
+        # сливането вървеше само при len(pc_pickings) > 1 — сложеше ли ядрото
+        # всичко в ЕДИН трансфер от самото начало (PC/00134), то изобщо не
+        # тръгваше. И когато тръгнеше, в 19 не сливаше нищо (PC/00131:
+        # „153 → 153“) — виж `_staged_merge_pc_moves`.
+        for _pk in pc_pickings.exists():
+            self._staged_merge_pc_moves(_pk)
 
         # ⬆️ КОЛКО ПРЪТА СЕ МЕСТЯТ — „каквото разкроят е планирал" (Росен +
         # Клаудио, 19.08). Планът знае РАЗПОЛОЖЕНИЕТО (кое парче на кой прът),

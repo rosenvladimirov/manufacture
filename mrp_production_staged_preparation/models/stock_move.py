@@ -80,6 +80,54 @@ class StockMove(models.Model):
         "stock.move", "staged_pick_move_id", string="Staged Consumptions",
         help="Buffer consumptions this preparation pick tops up.")
 
+    # 🔑 Сливането на трансфера „Подготовка за производство“ (ПфП, #724 в 19).
+    # Тези три полета делят реда на ПфП по поръчка, а не по материал:
+    #   • production_group_id — mrp в 19 го добави към distinct полетата, а
+    #     всяко МО има своя група (PC/00131: единствената разлика за всичките
+    #     40 повторени продукта);
+    #   • fen_root_lot_id — от mrp_design_matrix_fenestration, по позиция
+    #     (PC/00134: различен за всичките 14 повторени);
+    #   • date_deadline — крайният срок на МО-то.
+    # За ПфП те не значат нищо: складът носи един материал в буфера, а следата
+    # към поръчките е `staged_pick_move_id` на консумациите. ⚠️ Махат се САМО
+    # под контекстния ключ — останалите сливания (ядрото, нашите модули, чужди
+    # клиенти) не се пипат. forced_lot_ids / design_lot_id / restrict_lot_id
+    # остават: стъкла с различни лотове стоят на отделни редове.
+    _STAGED_PFP_MERGE_LOOSE_FIELDS = (
+        "production_group_id", "fen_root_lot_id", "date_deadline")
+
+    def _merge_move_itemgetter(self, distinct_fields, excluded_fields=None):
+        """Под ключа `staged_pfp_merge` три полета не делят реда (виж горе).
+
+        Режем тук, а не в `_prepare_merge_moves_distinct_fields`: там
+        fenestration добавя полето си, а редът на наследяване между нас и него
+        не е гарантиран (не зависим от него). Тук списъкът вече е пълен.
+        """
+        if self.env.context.get("staged_pfp_merge"):
+            distinct_fields = [
+                f for f in distinct_fields
+                if f not in self._STAGED_PFP_MERGE_LOOSE_FIELDS]
+            # №93: старият остатък е СВОЙ ред за своята поръчка — следата
+            # `staged_offcut_production_id` е една, сливане би изгубило другата.
+            distinct_fields += [
+                f for f in ("staged_offcut_src_lot_id",
+                            "staged_offcut_production_id")
+                if f not in distinct_fields]
+        return super()._merge_move_itemgetter(
+            distinct_fields, excluded_fields=excluded_fields)
+
+    def _merge_moves_fields(self):
+        """При сливане на ПфП оцелелият ред носи най-ранния срок и всички
+        референции (stock.reference) на слетите — нищо от поръчките не се губи."""
+        res = super()._merge_moves_fields()
+        if self.env.context.get("staged_pfp_merge"):
+            deadlines = [d for d in self.mapped("date_deadline") if d]
+            if deadlines:
+                res["date_deadline"] = min(deadlines)
+            if self.reference_ids:
+                res["reference_ids"] = [(4, r.id) for r in self.reference_ids]
+        return res
+
     def _action_done(self, cancel_backorder=False):
         """Пикът кацна в буфера → консумациите му се резервират наново.
 
