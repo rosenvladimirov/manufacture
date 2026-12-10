@@ -1644,11 +1644,78 @@ class MrpProduction(models.Model):
         """
         self.ensure_one()
         cut_products = set(plan) | set(offcut_plan)
+        # Пръти на целия разкрой (Любо 10.12, реален случай 26-003658-1): разкроят е
+        # общ за партидата, а планът на МО-то носи само прътите, чийто „собственик“
+        # е то (`_staged_pattern_owner`). Прът на по-късна операция в МО, което не е
+        # собственик, оставаше на рафта и се изписваше оттам по дробното количество,
+        # докато целите пръти отиват в буфера с другото МО.
+        opt = self.staged_cutting_optimization_id
+        if opt and "bar_product_id" in opt.pattern_ids._fields:
+            cut_products |= set(opt.pattern_ids.bar_product_id)
 
         def in_scope(move):
             return (self._staged_is_first_operation(move)
                     or move.product_id in cut_products)
         return in_scope
+
+    # ── Материалите от рафта — за сведение (Любо, 10.12) ────────────────
+    # Материал на по-късна операция не влиза в Pick Components и в проверката
+    # за липси (ADR-0186). Отделен артикул, сложен в ЛогиКал на по-късна
+    # операция, иначе би излязъл от ПфП тихо. Тук се изрежда — без блок.
+
+    def _staged_shelf_rows(self, in_scope=None):
+        """Редовете, които ПфП оставя на рафта: по-късна операция, не прът от
+        разкроя, не стъкло (стъклото никога не е в подготвителния трансфер).
+
+        Връща [(ход, статус)] по реда на операциите; статус е
+        'available' / 'expected' / 'short' (`stock.move._staged_shelf_status`).
+        """
+        self.ensure_one()
+        if not self.staged_preparation_enabled:
+            return []
+        if in_scope is None:
+            in_scope = self._staged_pfp_scope(
+                self._staged_whole_bar_plan(), self._staged_offcut_plan())
+        moves = self.move_raw_ids.filtered(
+            lambda m: m.state not in ("done", "cancel")
+            and not self._staged_is_first_operation(m)
+            and not in_scope(m)
+            and not self._staged_is_glass(m.product_id))
+        moves = moves.sorted(lambda m: (
+            m.operation_id.sequence, m.operation_id.id,
+            m.product_id.display_name or "", m.id))
+        return [(move, move._staged_shelf_status()) for move in moves]
+
+    def _staged_shelf_status_label(self, status):
+        return {
+            "available": _("Available"),
+            "expected": _("Expected (incoming)"),
+            "short": _("Not available"),
+        }.get(status, status)
+
+    def _staged_shelf_html(self, rows, with_order=True):
+        """Таблицата с материалите от рафта — за прозореца и за бележката."""
+        if not rows:
+            return Markup("")
+        head = [_("Product"), _("Operation"), _("Quantity"), _("Availability")]
+        if with_order:
+            head.insert(0, _("Order"))
+        cells = Markup("").join(Markup("<th>%s</th>") % h for h in head)
+        body = Markup("")
+        for move, status in rows:
+            values = [
+                move.product_id.display_name,
+                move.operation_id.name or "",
+                "%s %s" % (move.product_uom_qty, move.product_uom.name),
+                self._staged_shelf_status_label(status),
+            ]
+            if with_order:
+                values.insert(0, move.raw_material_production_id.name)
+            body += Markup("<tr>%s</tr>") % Markup("").join(
+                Markup("<td>%s</td>") % v for v in values)
+        return Markup(
+            '<table class="table table-sm o_staged_shelf"><thead><tr>%s</tr>'
+            "</thead><tbody>%s</tbody></table>") % (cells, body)
 
     def _staged_note_later_operations(self, in_scope):
         """Бележка: кои материали на по-късни операции ПфП остави на рафта,
@@ -1662,14 +1729,22 @@ class MrpProduction(models.Model):
         bars = later.filtered(in_scope)
         left = later - bars
         if left:
-            self.message_post(body=_(
+            # Любо 10.12: материал, преместен на по-късна операция (отделните
+            # материали на съпоставката в ЛогиКал), не изчезва тихо — бележката
+            # изрежда кой е, на коя операция и има ли го
+            body = Markup("%s") % _(
                 "Prepare for Production left %(count)s component line(s) of "
                 "later operations (%(operations)s) out of the preparation "
                 "transfer: they are consumed straight from %(location)s.",
                 count=len(left),
                 operations=", ".join(sorted(set(left.operation_id.mapped("name")))),
                 location=self._staged_warehouse().lot_stock_id.display_name,
-            ))
+            )
+            rows = self._staged_shelf_rows(in_scope)
+            if rows:
+                body += Markup("<br/>%s") % _("From the shelf (glass not listed):")
+                body += self._staged_shelf_html(rows, with_order=False)
+            self.message_post(body=body)
         if bars:
             self.message_post(body=_(
                 "Bars of the cutting plan are set on a later operation "

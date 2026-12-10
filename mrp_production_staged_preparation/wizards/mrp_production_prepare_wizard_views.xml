@@ -54,6 +54,13 @@
                         <field name="waste_without_pct" readonly="1" widget="float" digits="[16,2]"/>
                     </group>
                 </div>
+                <!-- Любо 10.12: материалите на по-късните операции — от рафта, не през
+                     Pick Components; само за сведение. -->
+                <div class="alert alert-info mt-3 mb-0" role="status"
+                     invisible="not shelf_html">
+                    <strong>Not in the preparation transfer — consumed from the shelf at their operation:</strong>
+                    <field name="shelf_html" readonly="1" nolabel="1"/>
+                </div>
                 <!-- TG 173288: предупрежденията на задачата стоят тук, не само изскачат. -->
                 <div class="alert alert-warning mt-3 mb-0" role="alert"
                      invisible="not prep_warnings">

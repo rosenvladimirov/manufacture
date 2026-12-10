@@ -760,7 +760,9 @@ msgid "Progress"
 msgstr ""
 
 #. module: mrp_production_staged_preparation
+#. odoo-python
 #: model:ir.model.fields,field_description:mrp_production_staged_preparation.field_mrp_production_topup__qty
+#: code:addons/mrp_production_staged_preparation/models/mrp_production.py:0
 msgid "Quantity"
 msgstr ""
 
@@ -1440,4 +1442,58 @@ msgid ""
 "Bars of the cutting plan are set on a later operation (%(products)s); they "
 "still go through the preparation transfer, because the cutting plan sends "
 "whole bars and remnants to the buffer."
+msgstr ""
+
+#. module: mrp_production_staged_preparation
+#. odoo-python
+#: code:addons/mrp_production_staged_preparation/models/mrp_production.py:0
+msgid "From the shelf (glass not listed):"
+msgstr ""
+
+#. module: mrp_production_staged_preparation
+#. odoo-python
+#: code:addons/mrp_production_staged_preparation/models/mrp_production.py:0
+msgid "Available"
+msgstr ""
+
+#. module: mrp_production_staged_preparation
+#. odoo-python
+#: code:addons/mrp_production_staged_preparation/models/mrp_production.py:0
+msgid "Expected (incoming)"
+msgstr ""
+
+#. module: mrp_production_staged_preparation
+#. odoo-python
+#: code:addons/mrp_production_staged_preparation/models/mrp_production.py:0
+msgid "Not available"
+msgstr ""
+
+#. module: mrp_production_staged_preparation
+#. odoo-python
+#: code:addons/mrp_production_staged_preparation/models/mrp_production.py:0
+msgid "Product"
+msgstr ""
+
+#. module: mrp_production_staged_preparation
+#. odoo-python
+#: code:addons/mrp_production_staged_preparation/models/mrp_production.py:0
+msgid "Operation"
+msgstr ""
+
+#. module: mrp_production_staged_preparation
+#. odoo-python
+#: code:addons/mrp_production_staged_preparation/models/mrp_production.py:0
+msgid "Availability"
+msgstr ""
+
+#. module: mrp_production_staged_preparation
+#: model:ir.model.fields,field_description:mrp_production_staged_preparation.field_mrp_production_prepare_wizard__shelf_html
+msgid "From the Shelf"
+msgstr ""
+
+#. module: mrp_production_staged_preparation
+#: model_terms:ir.ui.view,arch_db:mrp_production_staged_preparation.view_mrp_production_prepare_wizard_form
+msgid ""
+"Not in the preparation transfer — consumed from the shelf at their "
+"operation:"
 msgstr ""

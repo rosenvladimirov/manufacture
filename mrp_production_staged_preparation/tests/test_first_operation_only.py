@@ -307,3 +307,87 @@ class TestFirstOperationOnly(TransactionCase):
         mo.action_confirm()
         self._prepare(mo)
         self.assertIn(self.accessory, self._pc_moves(mo).product_id)
+
+    # ── ⑨ материалите от рафта — изредени, за сведение (Любо, 10.12) ─
+    def _bom_with_moved_material(self):
+        """Отделен артикул, преместен на по-късна операция — без наличност."""
+        moved = self.env["product.product"].create({
+            "name": "T1228 moved article", "is_storable": True})
+        self.bom.bom_line_ids = [Command.create({
+            "product_id": moved.id, "product_qty": 2.0,
+            "operation_id": self.op_sf.id})]
+        return moved
+
+    def test_shelf_rows_list_later_materials_with_availability(self):
+        moved = self._bom_with_moved_material()
+        mo = self._mo()
+        rows = dict((m.product_id, status) for m, status in mo._staged_shelf_rows())
+        self.assertEqual(rows.get(self.accessory), "available")
+        self.assertEqual(rows.get(moved), "short",
+                         "преместеният материал без наличност не е казан")
+        self.assertNotIn(self.frame, rows, "първата операция не е от рафта")
+        self.assertNotIn(self.no_op, rows, "ред без операция = първата")
+        self.assertNotIn(self.glass, rows, "стъклото не се изрежда")
+        # прозорецът за одобрение — преди „Да“
+        wiz = self.env["mrp.production.prepare.wizard"].create(
+            {"production_ids": [Command.set(mo.ids)]})
+        html = str(wiz.shelf_html or "")
+        self.assertIn("T1228 moved article", html)
+        self.assertIn("L GlazingSF", html)
+        self.assertIn("Not available", html)
+        self.assertIn(mo.name, html)
+        self.assertNotIn("T1228 frame", html)
+        self.assertNotIn("T1228 montage glass", html)
+
+    def test_shelf_note_after_prepare_does_not_block(self):
+        moved = self._bom_with_moved_material()
+        mo = self._mo()
+        self._prepare(mo)
+        self.assertNotIn(moved, self._pc_moves(mo).product_id)
+        self.assertEqual(self._raws(mo, moved).location_id, self.stock)
+        note = [msg.body for msg in mo.message_ids
+                if "later operations" in (msg.body or "")]
+        self.assertTrue(note, "няма бележка за по-късните операции")
+        self.assertIn("T1228 moved article", note[0])
+        self.assertIn("Not available", note[0])
+        self.assertIn("L GlazingSF", note[0])
+
+    def test_shelf_empty_without_later_operations(self):
+        bom = self.env["mrp.bom"].create({
+            "product_tmpl_id": self.window.product_tmpl_id.id,
+            "product_qty": 1.0, "consumption": "flexible",
+            "bom_line_ids": [Command.create({
+                "product_id": self.accessory.id, "product_qty": 1.0})]})
+        mo = self.env["mrp.production"].create({
+            "product_id": self.window.id, "product_qty": 1.0,
+            "bom_id": bom.id, "picking_type_id": self.wh.manu_type_id.id})
+        mo.action_confirm()
+        self.assertEqual(mo._staged_shelf_rows(), [])
+        wiz = self.env["mrp.production.prepare.wizard"].create(
+            {"production_ids": [Command.set(mo.ids)]})
+        self.assertFalse(wiz.shelf_html)
+
+    def test_bar_of_the_shared_cutting_run_goes_through_pfp(self):
+        """Прът на по-късна операция в МО, което НЕ е собственик на шаблона.
+
+        Реален случай (26-003658-1, 10.12): разкроят е общ за трите МО-та, целите
+        пръти отиват с МО-то собственик; в другото МО прътът остана на рафта.
+        """
+        mo = self._mo()
+        Opt = self.env.get("mrp.cutting.optimization")
+        if Opt is None or "pattern_ids" not in Opt._fields:
+            self.skipTest("няма разкрой")
+        opt = Opt.create({"name": "T1228 shared cut", "material_domain": "mrp_production"})
+        self.env["mrp.cutting.pattern"].create({
+            "optimization_id": opt.id, "name": "P1", "usage_count": 1,
+            "bar_capacity_mm": 6000, "remnant_length": 0, "cuts_json": "{}",
+            "bar_product_id": self.accessory.id})
+        mo.staged_cutting_optimization_id = opt
+        # МО-то не е собственик: в неговия план прътът го няма
+        self.assertFalse(mo._staged_whole_bar_plan())
+        self.assertNotIn(self.accessory, dict(
+            (m.product_id, s) for m, s in mo._staged_shelf_rows()),
+            "прът на разкроя е изреден като материал от рафта")
+        self._prepare(mo)
+        self.assertIn(self.accessory, self._pc_moves(mo).product_id,
+                      "прът на общия разкрой остана на рафта")

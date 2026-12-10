@@ -61,6 +61,21 @@ class MrpProductionPrepareWizard(models.TransientModel):
             wiz.waste_without_pct = 100.0 * rest / total if total else 0.0
             wiz.waste_with_pct = 100.0 * max(0.0, rest - used) / total if total else 0.0
 
+    # Любо 10.12: материалите на по-късните операции не влизат в Pick
+    # Components — тук се виждат, преди „Да“: кой, на коя операция, има ли го.
+    # Само за сведение, нищо не спира.
+    shelf_html = fields.Html(
+        string="From the Shelf", compute="_compute_shelf_html", sanitize=False)
+
+    @api.depends("production_ids")
+    def _compute_shelf_html(self):
+        for wiz in self:
+            rows = []
+            for production in wiz.production_ids:
+                rows += production._staged_shelf_rows()
+            wiz.shelf_html = (wiz.production_ids[:1]._staged_shelf_html(rows)
+                              if rows else False)
+
     # TG 173288: предупрежденията от фоновата задача — над „Да/Не“.
     prep_warnings = fields.Text(
         string="Warnings", compute="_compute_prep_warnings")

@@ -1301,7 +1301,9 @@ msgid "Over Ceiling"
 msgstr "Над тавана"
 
 #. module: mrp_production_staged_preparation
+#. odoo-python
 #: model:ir.model.fields,field_description:mrp_production_staged_preparation.field_mrp_production_topup__qty
+#: code:addons/mrp_production_staged_preparation/models/mrp_production.py:0
 msgid "Quantity"
 msgstr "Количество"
 
@@ -1524,3 +1526,58 @@ msgstr ""
 "Пръти от разкроя са на по-късна операция (%(products)s); пак минават през "
 "подготвителния трансфер, защото разкроят праща целите пръти и остатъците в "
 "буфера."
+
+#. module: mrp_production_staged_preparation
+#. odoo-python
+#: code:addons/mrp_production_staged_preparation/models/mrp_production.py:0
+msgid "From the shelf (glass not listed):"
+msgstr "От рафта (без стъклата):"
+
+#. module: mrp_production_staged_preparation
+#. odoo-python
+#: code:addons/mrp_production_staged_preparation/models/mrp_production.py:0
+msgid "Available"
+msgstr "Налично"
+
+#. module: mrp_production_staged_preparation
+#. odoo-python
+#: code:addons/mrp_production_staged_preparation/models/mrp_production.py:0
+msgid "Expected (incoming)"
+msgstr "Очаква се (идва)"
+
+#. module: mrp_production_staged_preparation
+#. odoo-python
+#: code:addons/mrp_production_staged_preparation/models/mrp_production.py:0
+msgid "Not available"
+msgstr "Няма го"
+
+#. module: mrp_production_staged_preparation
+#. odoo-python
+#: code:addons/mrp_production_staged_preparation/models/mrp_production.py:0
+msgid "Product"
+msgstr "Продукт"
+
+#. module: mrp_production_staged_preparation
+#. odoo-python
+#: code:addons/mrp_production_staged_preparation/models/mrp_production.py:0
+msgid "Operation"
+msgstr "Операция"
+
+#. module: mrp_production_staged_preparation
+#. odoo-python
+#: code:addons/mrp_production_staged_preparation/models/mrp_production.py:0
+msgid "Availability"
+msgstr "Наличност"
+
+#. module: mrp_production_staged_preparation
+#: model:ir.model.fields,field_description:mrp_production_staged_preparation.field_mrp_production_prepare_wizard__shelf_html
+msgid "From the Shelf"
+msgstr "От рафта"
+
+#. module: mrp_production_staged_preparation
+#: model_terms:ir.ui.view,arch_db:mrp_production_staged_preparation.view_mrp_production_prepare_wizard_form
+msgid ""
+"Not in the preparation transfer — consumed from the shelf at their "
+"operation:"
+msgstr ""
+"Не са в подготвителния трансфер — изписват се от рафта на своята операция:"

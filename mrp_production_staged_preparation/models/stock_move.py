@@ -510,6 +510,27 @@ class StockMove(models.Model):
                 move.location_id = raft
         return res
 
+    def _staged_shelf_status(self):
+        """Има ли материала на рафта за суровина на по-късна операция (за сведение).
+
+        'available' — резервиран или свободното количество на мястото му стига;
+        'expected' — прогнозата стига (идва покупка/трансфер); иначе 'short'.
+        """
+        self.ensure_one()
+        if self.state == "assigned":
+            return "available"
+        rounding = self.product_uom.rounding or 0.01
+        need = self.product_uom_qty - (self.quantity or 0.0)
+        free = self.product_id.with_context(location=self.location_id.id).free_qty
+        free = self.product_id.uom_id._compute_quantity(
+            free, self.product_uom, rounding_method="HALF-UP")
+        if float_compare(free, need, precision_rounding=rounding) >= 0:
+            return "available"
+        if float_compare(self.forecast_availability or 0.0, self.product_uom_qty,
+                         precision_rounding=rounding) >= 0:
+            return "expected"
+        return "short"
+
     def _staged_pin_offcut_lot(self):
         """Заковава остатъчния лот върху реда на движението.
 
