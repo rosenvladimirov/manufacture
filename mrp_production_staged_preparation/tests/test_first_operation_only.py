@@ -391,3 +391,48 @@ class TestFirstOperationOnly(TransactionCase):
         self._prepare(mo)
         self.assertIn(self.accessory, self._pc_moves(mo).product_id,
                       "прът на общия разкрой остана на рафта")
+
+    # ── ⑩ празната първа операция не се брои (Любо, 10.12, 2.36.2) ──
+    def test_empty_first_operation_is_skipped(self):
+        """Като рецепта 733 / M001998: „L Engineering“ (seq 10) без редове пред
+        Production — материалите на Production остават в ПфП."""
+        wc = self.op_first.workcenter_id
+        self.bom.operation_ids = [Command.create({
+            "name": "L Engineering", "sequence": 5, "workcenter_id": wc.id})]
+        engineering = self.bom.operation_ids.filtered(lambda o: o.name == "L Engineering")
+        moved = self._bom_with_moved_material()
+        mo = self._mo()
+        self.assertEqual(mo._staged_first_operation(), self.op_first,
+                         "празната операция се брои за първа")
+        self.assertNotEqual(mo._staged_first_operation(), engineering)
+        rows = dict((m.product_id, s) for m, s in mo._staged_shelf_rows())
+        self.assertNotIn(self.frame, rows)
+        self.assertIn(moved, rows, "преместеният материал не е изреден")
+        self._prepare(mo)
+        pc_products = self._pc_moves(mo).product_id
+        self.assertIn(self.frame, pc_products,
+                      "материалът на Production излезе от ПфП (M001998)")
+        self.assertIn(self.no_op, pc_products)
+        self.assertNotIn(self.accessory, pc_products)
+        self.assertNotIn(moved, pc_products)
+        self.assertEqual(self._raws(mo, self.frame).location_id, self.pbm)
+
+    def test_no_operation_with_materials_is_all_first(self):
+        """Операции има, но по никоя няма материали ⇒ всичко е първо."""
+        wc = self.op_first.workcenter_id
+        bom = self.env["mrp.bom"].create({
+            "product_tmpl_id": self.window.product_tmpl_id.id,
+            "product_qty": 1.0, "consumption": "flexible",
+            "operation_ids": [
+                Command.create({"name": "L Engineering", "sequence": 5, "workcenter_id": wc.id}),
+                Command.create({"name": "L Frame", "sequence": 16, "workcenter_id": wc.id}),
+            ],
+            "bom_line_ids": [Command.create({
+                "product_id": self.accessory.id, "product_qty": 1.0})]})
+        mo = self.env["mrp.production"].create({
+            "product_id": self.window.id, "product_qty": 1.0,
+            "bom_id": bom.id, "picking_type_id": self.wh.manu_type_id.id})
+        self.assertFalse(mo._staged_first_operation())
+        mo.action_confirm()
+        self._prepare(mo)
+        self.assertIn(self.accessory, self._pc_moves(mo).product_id)

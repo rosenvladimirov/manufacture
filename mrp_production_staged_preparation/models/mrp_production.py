@@ -187,16 +187,25 @@ class MrpProduction(models.Model):
     # „Подготви“ слагаше при него и обкова на остъкляването (WH/PC/00158).
 
     def _staged_first_operation(self):
-        """Първата операция на рецептата: най-малка поредност, после id.
+        """Първата операция С МАТЕРИАЛИ: най-малка поредност, после id.
 
         Само приложимите за продукта (``_skip_operation_line`` — архивирана
-        или за друг вариант не се брои). Рецептата се следва както е: ако
-        първата е без редове (напр. „L WH“), първа е тя.
+        или за друг вариант не се брои). Решение на Любо (10.12, 2.36.2):
+        празна операция не се брои — „L Engineering“ (seq 10, без редове) на
+        рецепта 733 правеше всичките 20 материала на Production ALU в M001998
+        „по-късни“ и ги изкарваше от Pick Components. С материали е операция,
+        на която стои ред на рецептата или суровина на МО-то. Няма ли такава —
+        празно, т.е. всичко е първо (`_staged_is_first_operation`).
         """
         self.ensure_one()
         operations = self.bom_id.operation_ids.filtered(
             lambda o: not o._skip_operation_line(
                 self.product_id, self.never_product_template_attribute_value_ids))
+        with_materials = (
+            self.bom_id.bom_line_ids.operation_id
+            | self.move_raw_ids.filtered(
+                lambda m: m.state != "cancel").operation_id)
+        operations = operations.filtered(lambda o: o in with_materials)
         return operations.sorted(lambda o: (o.sequence, o.id))[:1]
 
     def _staged_is_first_operation(self, move_or_operation):
