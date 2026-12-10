@@ -173,6 +173,13 @@ class StockMove(models.Model):
     #   правилата на purchase_stock, търсенето се вижда на реда, а при
     #   потвърждаване ядрото я свързва с приемането;
     # - покритото от склада и покритото от всеки ред са ОТДЕЛНИ ходове.
+    #
+    # 19.0.4.9.0 (Любо, #11228, т. 3): и ход с НЯКОЛКО лота. Стъклото на
+    # позиция идва с до 6 лота на ред (ход 256513, M001863: 6 лота, 45,23 m²),
+    # а проверката искаше точно един — лот на склад или на отворена покупка
+    # се купуваше наново. Делът на всеки лот е този, по който би се разделило
+    # набавянето (_forced_lot_allocation); покритото и недостигът на всеки
+    # пипнат лот стават отделни ходове с този лот, непипнатите остават заедно.
 
     def _action_confirm(self, merge=True, merge_into=False, create_proc=True):
         extra = self.env["stock.move"]
@@ -183,18 +190,141 @@ class StockMove(models.Model):
         )
 
     def _forced_lot_supply_candidates(self):
-        """Ходовете, за които се гледа наличността по лот преди набавянето."""
+        """Ходовете, за които се гледа наличността по лот преди набавянето.
+
+        Ход с няколко лота (стъклото на позиция — до 6 лота на ред, напр.
+        ход 256513) също влиза; делът на всеки лот се смята в
+        ``_forced_lot_allocation``. Не се ли разпредели надеждно, ходът се
+        прескача там — поведението остава старото.
+        """
         return self.filtered(
             lambda m: m.state == "draft"
             and m.procure_method == "make_to_order"
             and not m.move_orig_ids
-            and len(m.forced_lot_ids) == 1
+            and m.forced_lot_ids
             and m.product_id.is_storable
             and m.product_id.tracking != "none"
             and m.location_id.usage == "internal"
             and not m.location_id.should_bypass_reservation()
             and m.product_uom.compare(m.product_uom_qty, 0.0) > 0
         )
+
+    # допустимото разминаване между сбора по лотове и търсенето на хода
+    _FORCED_LOT_ALLOCATION_TOLERANCE = 0.01
+
+    def _forced_lot_allocation(self):
+        """Делът на всеки форсиран лот от търсенето на хода (мярка на продукта).
+
+        Връща [(лот, количество), ...] със сбор ТОЧНО ``product_qty`` или
+        False, ако делът не може да се изведе надеждно.
+
+        Един лот → цялото търсене. Няколко → същото извеждане като
+        разделянето на набавянето (``stock.rule._get_split_qty_for_lot`` с
+        набавянето, което ходът би пуснал: позицията на МО-то × парчетата,
+        после размерите, после поравно), мащабирано до търсенето. Така
+        делът, който се покрива от склада, е делът, който иначе би се
+        купил за този лот.
+
+        False (ходът минава по стария път, без проверка), когато:
+        - някой лот не се отделя (без po_split / force_split) или делът му
+          е 0 — ядрото ще го набави заедно с родителя;
+        - сборът на изведеното се разминава с търсенето с повече от 1 % —
+          изведеното не е нуждата на това МО (напр. общото на лота без
+          позиция), и разпределение по него би покрило чужда нужда.
+        """
+        self.ensure_one()
+        lots = self.forced_lot_ids
+        demand = self.product_qty
+        if len(lots) == 1:
+            return [(lots, demand)]
+        separate = lots.filtered(lambda l: l.force_split or l.po_split)
+        if separate != lots:
+            return False
+        Rule = self.env["stock.rule"]
+        procurement = Rule.Procurement(
+            self.product_id, demand, self.product_id.uom_id, self.location_id,
+            self.reference or "", self.origin or "", self.company_id,
+            self._prepare_procurement_values(),
+        )
+        po_split_count = len(lots.filtered(
+            lambda l: l.po_split and not (l.force_split and l.split_buffer_qty)
+        ))
+        lot_qtys = []
+        for lot in lots:
+            qty = Rule._get_split_qty_for_lot(lot, procurement, po_split_count)
+            if qty <= 0:
+                return False
+            lot_qtys.append((lot, qty))
+        rounding = self.product_id.uom_id.rounding
+        derived = sum(qty for _lot, qty in lot_qtys)
+        if abs(derived - demand) > max(
+                demand * self._FORCED_LOT_ALLOCATION_TOLERANCE, rounding):
+            _logger.info(
+                "Forced lots of move %s: the lot quantities (%s) do not match the "
+                "demand %s — supply check skipped, procured as before",
+                self.id, derived, demand,
+            )
+            return False
+        scaled = Rule._forced_lot_scale_to_demand(lot_qtys, demand, rounding)
+        if len(scaled) != len(lot_qtys):
+            return False
+        return scaled
+
+    def _forced_lot_cover_parts(self, lot, need, consumed_stock, consumed_line):
+        """Колко от ``need`` за ``lot`` се покрива от свободния склад и от
+        излишъка по отворените покупки (по ред).
+
+        Връща ([(количество, ред на покупка или False), ...], недостиг) в
+        мярката на продукта и записва взетото в ``consumed_*`` — „изяденото“
+        в тази партида (ходовете още са чернови и не се виждат като търсене).
+        """
+        self.ensure_one()
+        rounding = self.product_id.uom_id.rounding
+        key = (self.location_id.id, self.product_id.id, lot.id)
+        free_stock, incoming = self._forced_lot_supply_breakdown(lot)
+        free_stock -= consumed_stock.get(key, 0.0)
+
+        rest = need
+        parts = []
+        take = float_round(max(min(rest, free_stock), 0.0), precision_rounding=rounding)
+        if float_compare(take, 0.0, precision_rounding=rounding) > 0:
+            parts.append((take, False))
+            rest -= take
+        for line, surplus in incoming:
+            if float_compare(rest, 0.0, precision_rounding=rounding) <= 0:
+                break
+            surplus -= consumed_line.get(line.id, 0.0)
+            take = float_round(max(min(rest, surplus), 0.0), precision_rounding=rounding)
+            if float_compare(take, 0.0, precision_rounding=rounding) <= 0:
+                continue
+            parts.append((take, line))
+            rest -= take
+        for qty, line in parts:
+            if line:
+                consumed_line[line.id] = consumed_line.get(line.id, 0.0) + qty
+            else:
+                consumed_stock[key] = consumed_stock.get(key, 0.0) + qty
+        return parts, float_round(max(rest, 0.0), precision_rounding=rounding)
+
+    def _forced_lot_carve(self, qty, lot, procure_method):
+        """Отделя ``qty`` (мярка на продукта) от хода в нов чернови ход с
+        един лот. Количеството на хода намалява със същото — сборът остава."""
+        self.ensure_one()
+        qty_uom = self.product_id.uom_id._compute_quantity(
+            qty, self.product_uom, rounding_method="HALF-UP"
+        )
+        vals = self.copy_data(self._prepare_move_split_vals(qty_uom))[0]
+        vals.update({
+            "procure_method": procure_method,
+            "forced_lot_reserve_only": procure_method == "make_to_stock",
+            "forced_lot_ids": [Command.set(lot.ids)],
+        })
+        # workorder_id е copy=False в mrp — без него частта не е на
+        # операцията си в работната поръчка
+        if "workorder_id" in self._fields and self.workorder_id:
+            vals["workorder_id"] = self.workorder_id.id
+        self.product_uom_qty = self.product_uom_qty - qty_uom
+        return self.env["stock.move"].create(vals)
 
     def _forced_lot_cover_from_supply(self):
         """Покрива MTO ходове с форсиран лот от свободното по лота.
@@ -206,78 +336,77 @@ class StockMove(models.Model):
         набавя от ядрото. Ако недостиг няма, оригиналният ход поема
         последната покрита част.
 
+        Ход с няколко лота: всеки лот се проверява за своя дял (виж
+        ``_forced_lot_allocation``). Покритото по лот е отделен ход с този
+        лот; недостигът на частично покрит лот — отделен MTO ход с този лот
+        (иначе делението на набавянето пак би купило целия му дял).
+        Непипнатите лотове остават заедно на оригиналния ход с сбора от
+        дяловете си — набавят се както досега. Ако непипнати няма,
+        оригиналният ход поема последната част. Сборът на ходовете е
+        търсенето на оригинала.
+
         Връща новите ходове, които трябва да се потвърдят заедно със self.
         """
         new_moves = self.env["stock.move"]
-        # „изяденото“ в тази партида: ходовете още са чернови и не се виждат
-        # като търсене в базата
         consumed_stock = {}  # (място, продукт, лот) → количество
         consumed_line = {}  # ред на покупка → количество
         links = []  # (ход, ред на покупка) — закачат се след цикъла
         for move in self._forced_lot_supply_candidates():
-            lot = move.forced_lot_ids
+            allocation = move._forced_lot_allocation()
+            if not allocation:
+                continue
             product = move.product_id
             rounding = product.uom_id.rounding
-            key = (move.location_id.id, product.id, lot.id)
-            free_stock, incoming = move._forced_lot_supply_breakdown(lot)
-            free_stock -= consumed_stock.get(key, 0.0)
-
-            demand = move.product_qty
-            rest = demand
-            parts = []  # (количество в мярката на продукта, ред или False)
-            take = float_round(max(min(rest, free_stock), 0.0), precision_rounding=rounding)
-            if float_compare(take, 0.0, precision_rounding=rounding) > 0:
-                parts.append((take, False))
-                rest -= take
-            for line, surplus in incoming:
-                if float_compare(rest, 0.0, precision_rounding=rounding) <= 0:
-                    break
-                surplus -= consumed_line.get(line.id, 0.0)
-                take = float_round(max(min(rest, surplus), 0.0), precision_rounding=rounding)
-                if float_compare(take, 0.0, precision_rounding=rounding) <= 0:
-                    continue
-                parts.append((take, line))
-                rest -= take
-            if not parts:
+            per_lot = []
+            for lot, need in allocation:
+                parts, shortfall = move._forced_lot_cover_parts(
+                    lot, need, consumed_stock, consumed_line)
+                per_lot.append((lot, parts, shortfall))
+            if not any(parts for _lot, parts, _sf in per_lot):
                 continue
-            for qty, line in parts:
-                if line:
-                    consumed_line[line.id] = consumed_line.get(line.id, 0.0) + qty
-                else:
-                    consumed_stock[key] = consumed_stock.get(key, 0.0) + qty
-
-            shortfall = float_round(max(rest, 0.0), precision_rounding=rounding)
-            no_shortfall = float_compare(shortfall, 0.0, precision_rounding=rounding) <= 0
-            own_part = parts.pop() if no_shortfall else None
-            for qty, line in parts:
-                qty_uom = product.uom_id._compute_quantity(
-                    qty, move.product_uom, rounding_method="HALF-UP"
-                )
-                vals = move.copy_data(move._prepare_move_split_vals(qty_uom))[0]
-                vals.update({
-                    "procure_method": "make_to_stock",
-                    "forced_lot_reserve_only": True,
-                })
-                move.product_uom_qty = move.product_uom_qty - qty_uom
-                part_move = self.env["stock.move"].create(vals)
+            untouched = self.env["stock.lot"].union(
+                *[lot for lot, parts, _sf in per_lot if not parts])
+            # частите: (лот, количество, ред или False, начин на набавяне)
+            pieces = []
+            for lot, parts, shortfall in per_lot:
+                if not parts:
+                    continue
+                pieces += [(lot, qty, line, "make_to_stock") for qty, line in parts]
+                if len(per_lot) > 1 and float_compare(
+                        shortfall, 0.0, precision_rounding=rounding) > 0:
+                    pieces.append((lot, shortfall, False, "make_to_order"))
+            # един лот: недостигът остава на оригинала (както досега);
+            # няма недостиг → оригиналът поема последната покрита част
+            single_shortfall = len(per_lot) == 1 and float_compare(
+                per_lot[0][2], 0.0, precision_rounding=rounding) > 0
+            own = None
+            if not untouched and not single_shortfall:
+                own = pieces.pop()
+            for lot, qty, line, method in pieces:
+                part_move = move._forced_lot_carve(qty, lot, method)
                 new_moves |= part_move
                 if line:
                     links.append((part_move, line))
-            if own_part:
+            if own:
+                lot, _qty, line, method = own
                 move.write({
-                    "procure_method": "make_to_stock",
-                    "forced_lot_reserve_only": True,
+                    "procure_method": method,
+                    "forced_lot_reserve_only": method == "make_to_stock",
+                    "forced_lot_ids": [Command.set(lot.ids)],
                 })
-                if own_part[1]:
-                    links.append((move, own_part[1]))
+                if line:
+                    links.append((move, line))
+            elif untouched and len(per_lot) > 1:
+                move.forced_lot_ids = [Command.set(untouched.ids)]
             _logger.info(
-                "Forced lot %s of %s: move %s takes %s from free stock and %s from "
-                "open purchase lines %s, procures the shortfall %s",
-                lot.display_name, product.display_name, move.id,
-                sum(q for q, line in parts + [own_part or (0.0, False)] if not line),
-                sum(q for q, line in parts + [own_part or (0.0, False)] if line),
-                [line.id for _q, line in parts + [own_part or (0.0, False)] if line],
-                shortfall,
+                "Forced lots %s of %s: move %s covered %s, split into %d move(s); "
+                "procured as before: %s",
+                ", ".join(lot.display_name for lot, _p, _s in per_lot),
+                product.display_name, move.id,
+                [(lot.name, sum(q for q, _l in parts), sf) for lot, parts, sf in per_lot],
+                len(pieces) + 1,
+                move.forced_lot_ids.mapped("name") if move.procure_method == "make_to_order"
+                else [],
             )
         for part_move, line in links:
             # както сливането в stock.rule._update_purchase_order_line на
