@@ -1224,7 +1224,7 @@ msgstr ""
 #: code:addons/mrp_production_staged_preparation/models/mrp_production.py:0
 msgid ""
 "no component move starts from stock — they are either already sourced "
-"elsewhere, or excluded as glass"
+"elsewhere, excluded as glass, or not on the first operation"
 msgstr ""
 
 #. module: mrp_production_staged_preparation
@@ -1422,4 +1422,22 @@ msgstr ""
 #. odoo-python
 #: code:addons/mrp_production_staged_preparation/models/mrp_production.py:0
 msgid "None of the selected manufacturing orders can be unprepared:"
+msgstr ""
+
+#. module: mrp_production_staged_preparation
+#. odoo-python
+#: code:addons/mrp_production_staged_preparation/models/mrp_production.py:0
+msgid ""
+"Prepare for Production left %(count)s component line(s) of later operations "
+"(%(operations)s) out of the preparation transfer: they are consumed straight "
+"from %(location)s."
+msgstr ""
+
+#. module: mrp_production_staged_preparation
+#. odoo-python
+#: code:addons/mrp_production_staged_preparation/models/mrp_production.py:0
+msgid ""
+"Bars of the cutting plan are set on a later operation (%(products)s); they "
+"still go through the preparation transfer, because the cutting plan sends "
+"whole bars and remnants to the buffer."
 msgstr ""

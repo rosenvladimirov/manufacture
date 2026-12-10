@@ -1185,10 +1185,10 @@ msgstr ""
 #: code:addons/mrp_production_staged_preparation/models/mrp_production.py:0
 msgid ""
 "no component move starts from stock — they are either already sourced "
-"elsewhere, or excluded as glass"
+"elsewhere, excluded as glass, or not on the first operation"
 msgstr ""
 "нито едно движение на компонент не тръгва от склада — или вече идват от "
-"другаде, или са изключени като стъкло"
+"другаде, или са изключени като стъкло, или не са на първата операция"
 
 #. module: mrp_production_staged_preparation
 #. odoo-python
@@ -1500,3 +1500,27 @@ msgstr "Нито една от избраните поръчки за произ
 #: code:addons/mrp_production_staged_preparation/models/mrp_production.py:0
 msgid "None of the selected manufacturing orders can be unprepared:"
 msgstr "Нито една от избраните поръчки за производство не може да се върне от подготовка:"
+
+#. module: mrp_production_staged_preparation
+#. odoo-python
+#: code:addons/mrp_production_staged_preparation/models/mrp_production.py:0
+msgid ""
+"Prepare for Production left %(count)s component line(s) of later operations "
+"(%(operations)s) out of the preparation transfer: they are consumed straight "
+"from %(location)s."
+msgstr ""
+"„Подготви за производство“ остави %(count)s ред(а) материали на по-късни "
+"операции (%(operations)s) извън подготвителния трансфер: изписват се направо "
+"от %(location)s."
+
+#. module: mrp_production_staged_preparation
+#. odoo-python
+#: code:addons/mrp_production_staged_preparation/models/mrp_production.py:0
+msgid ""
+"Bars of the cutting plan are set on a later operation (%(products)s); they "
+"still go through the preparation transfer, because the cutting plan sends "
+"whole bars and remnants to the buffer."
+msgstr ""
+"Пръти от разкроя са на по-късна операция (%(products)s); пак минават през "
+"подготвителния трансфер, защото разкроят праща целите пръти и остатъците в "
+"буфера."

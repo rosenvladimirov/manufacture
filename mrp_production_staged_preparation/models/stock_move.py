@@ -482,8 +482,33 @@ class StockMove(models.Model):
         keep = self.filtered(lambda m: m._staged_keep_mts())
         if keep:
             keep.procure_method = "make_to_stock"
+        # #11228: стъклото на по-късна операция (от рафта към производството)
+        # има две правила Stock → Production (MTO) с еднакъв маршрут и
+        # поредност — на производството (6) и на ремонта (8). Ядрото в образа
+        # (stock_move.py, _adjust_procure_method) вече предпочита правилото с
+        # типа операция на хода (на суровината — производство), затова тук
+        # нищо не се добавя; тестът test_first_operation_only го пази.
         return super(StockMove, self - keep)._adjust_procure_method(
             *args, **kwargs)
+
+    @api.depends("raw_material_production_id.location_src_id",
+                 "production_id.location_src_id")
+    def _compute_location_id(self):
+        """Суровината на по-късна операция остава на рафта (#11228).
+
+        Ядрото слага всяка суровина на мястото на МО-то (Pre-Production)
+        при всяка смяна на `location_src_id` — и стъклото на монтажа щеше
+        да се върне в буфера, с пик.
+        """
+        res = super()._compute_location_id()
+        for move in self:
+            mo = move.raw_material_production_id
+            if not mo or move.state in ("done", "cancel"):
+                continue
+            raft = mo._staged_raft_location(move.product_id, move.operation_id)
+            if raft:
+                move.location_id = raft
+        return res
 
     def _staged_pin_offcut_lot(self):
         """Заковава остатъчния лот върху реда на движението.
