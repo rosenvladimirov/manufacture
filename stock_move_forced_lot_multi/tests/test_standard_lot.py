@@ -55,3 +55,47 @@ class TestStandardLot(TransactionCase):
     def test_fill_action_keeps_a_chosen_lot(self):
         self.bar.action_fill_standard_forced_lots()
         self.assertEqual(self.bar.standard_forced_lot_id, self.lot)
+
+    # --- Любо 18.12 (P00561): смяна на продукта не оставя чужд лот ---
+
+    def _second_bar(self, standard=True):
+        bar2 = self.env["product.product"].create({
+            "name": "Bar SL 2", "is_storable": True, "tracking": "lot"})
+        lot2 = self.env["stock.lot"].create({"product_id": bar2.id, "name": "5000"})
+        if standard:
+            bar2.standard_forced_lot_id = lot2
+        return bar2, lot2
+
+    def test_product_change_in_the_form_replaces_a_foreign_lot(self):
+        bar2, lot2 = self._second_bar()
+        with Form(self.env["purchase.order"]) as form:
+            form.partner_id = self.partner
+            with form.order_line.new() as line:
+                line.product_id = self.bar
+            with form.order_line.edit(0) as line:
+                line.product_id = bar2
+        self.assertEqual(form.record.order_line.forced_lot_ids, lot2)
+
+    def test_product_change_by_write_replaces_a_foreign_lot(self):
+        bar2, lot2 = self._second_bar()
+        line = self._po_line()
+        self.assertEqual(line.forced_lot_ids, self.lot)
+        line.product_id = bar2
+        self.assertEqual(line.forced_lot_ids, lot2)
+
+    def test_product_change_without_standard_lot_drops_the_foreign_lot(self):
+        bar2, _lot2 = self._second_bar(standard=False)
+        line = self._po_line()
+        line.product_id = bar2
+        self.assertFalse(line.forced_lot_ids)
+
+    def test_own_lot_survives_a_write_of_the_same_product(self):
+        line = self._po_line(forced_lot_ids=[(6, 0, self.other.ids)])
+        line.write({"product_id": self.bar.id, "product_qty": 2.0})
+        self.assertEqual(line.forced_lot_ids, self.other)
+
+    def test_write_with_explicit_lots_is_respected(self):
+        bar2, lot2 = self._second_bar()
+        line = self._po_line()
+        line.write({"product_id": bar2.id, "forced_lot_ids": [(6, 0, self.lot.ids)]})
+        self.assertEqual(line.forced_lot_ids, self.lot, "изричният избор не се пипа")

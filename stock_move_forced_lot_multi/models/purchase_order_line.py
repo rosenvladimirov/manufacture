@@ -35,11 +35,39 @@ class PurchaseOrderLine(models.Model):
 
     @api.onchange("product_id")
     def _onchange_product_standard_lot(self):
-        """Ръчно добавен ред взима стандартния лот на продукта (Любо 08.12, P00288)."""
+        """Ръчно добавен ред взима стандартния лот на продукта (Любо 08.12, P00288).
+
+        Смяна на продукта: лот на ДРУГ продукт не остава (Любо 18.12, P00561 —
+        A126 запази лот 5000 на стария артикул и приемането отказа).
+        """
         for line in self:
-            lot = line.product_id.standard_forced_lot_id
-            if lot and not line.forced_lot_ids and line.product_id.tracking == "lot":
-                line.forced_lot_ids = lot
+            line.forced_lot_ids = line._forced_lots_for_product(line.forced_lot_ids)
+
+    def _forced_lots_for_product(self, lots):
+        """Лотовете, които редът трябва да има за ``self.product_id``.
+
+        Своите лотове остават. Чужди (на друг продукт) отпадат; ако не остане
+        нито един — стандартният лот на продукта (само при проследяване по лот).
+        """
+        self.ensure_one()
+        product = self.product_id
+        own = lots.filtered(lambda lot: lot.product_id == product)
+        if own:
+            return own
+        lot = product.standard_forced_lot_id
+        if lot and product.tracking == "lot":
+            return lot
+        return own
+
+    def write(self, vals):
+        """Смяна на продукта извън формата (RPC, импорт): същото правило."""
+        res = super().write(vals)
+        if "product_id" in vals and "forced_lot_ids" not in vals:
+            for line in self.filtered("forced_lot_ids"):
+                lots = line._forced_lots_for_product(line.forced_lot_ids)
+                if lots != line.forced_lot_ids:
+                    line.forced_lot_ids = [(6, 0, lots.ids)]
+        return res
 
     @api.model_create_multi
     def create(self, vals_list):
