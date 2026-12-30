@@ -80,6 +80,54 @@ class StockMove(models.Model):
         "stock.move", "staged_pick_move_id", string="Staged Consumptions",
         help="Buffer consumptions this preparation pick tops up.")
 
+    # 🔑 Сливането на трансфера „Подготовка за производство“ (ПфП, #724 в 19).
+    # Тези три полета делят реда на ПфП по поръчка, а не по материал:
+    #   • production_group_id — mrp в 19 го добави към distinct полетата, а
+    #     всяко МО има своя група (PC/00131: единствената разлика за всичките
+    #     40 повторени продукта);
+    #   • fen_root_lot_id — от mrp_design_matrix_fenestration, по позиция
+    #     (PC/00134: различен за всичките 14 повторени);
+    #   • date_deadline — крайният срок на МО-то.
+    # За ПфП те не значат нищо: складът носи един материал в буфера, а следата
+    # към поръчките е `staged_pick_move_id` на консумациите. ⚠️ Махат се САМО
+    # под контекстния ключ — останалите сливания (ядрото, нашите модули, чужди
+    # клиенти) не се пипат. forced_lot_ids / design_lot_id / restrict_lot_id
+    # остават: стъкла с различни лотове стоят на отделни редове.
+    _STAGED_PFP_MERGE_LOOSE_FIELDS = (
+        "production_group_id", "fen_root_lot_id", "date_deadline")
+
+    def _merge_move_itemgetter(self, distinct_fields, excluded_fields=None):
+        """Под ключа `staged_pfp_merge` три полета не делят реда (виж горе).
+
+        Режем тук, а не в `_prepare_merge_moves_distinct_fields`: там
+        fenestration добавя полето си, а редът на наследяване между нас и него
+        не е гарантиран (не зависим от него). Тук списъкът вече е пълен.
+        """
+        if self.env.context.get("staged_pfp_merge"):
+            distinct_fields = [
+                f for f in distinct_fields
+                if f not in self._STAGED_PFP_MERGE_LOOSE_FIELDS]
+            # №93: старият остатък е СВОЙ ред за своята поръчка — следата
+            # `staged_offcut_production_id` е една, сливане би изгубило другата.
+            distinct_fields += [
+                f for f in ("staged_offcut_src_lot_id",
+                            "staged_offcut_production_id")
+                if f not in distinct_fields]
+        return super()._merge_move_itemgetter(
+            distinct_fields, excluded_fields=excluded_fields)
+
+    def _merge_moves_fields(self):
+        """При сливане на ПфП оцелелият ред носи най-ранния срок и всички
+        референции (stock.reference) на слетите — нищо от поръчките не се губи."""
+        res = super()._merge_moves_fields()
+        if self.env.context.get("staged_pfp_merge"):
+            deadlines = [d for d in self.mapped("date_deadline") if d]
+            if deadlines:
+                res["date_deadline"] = min(deadlines)
+            if self.reference_ids:
+                res["reference_ids"] = [(4, r.id) for r in self.reference_ids]
+        return res
+
     def _action_done(self, cancel_backorder=False):
         """Пикът кацна в буфера → консумациите му се резервират наново.
 
@@ -434,8 +482,54 @@ class StockMove(models.Model):
         keep = self.filtered(lambda m: m._staged_keep_mts())
         if keep:
             keep.procure_method = "make_to_stock"
+        # #11228: стъклото на по-късна операция (от рафта към производството)
+        # има две правила Stock → Production (MTO) с еднакъв маршрут и
+        # поредност — на производството (6) и на ремонта (8). Ядрото в образа
+        # (stock_move.py, _adjust_procure_method) вече предпочита правилото с
+        # типа операция на хода (на суровината — производство), затова тук
+        # нищо не се добавя; тестът test_first_operation_only го пази.
         return super(StockMove, self - keep)._adjust_procure_method(
             *args, **kwargs)
+
+    @api.depends("raw_material_production_id.location_src_id",
+                 "production_id.location_src_id")
+    def _compute_location_id(self):
+        """Суровината на по-късна операция остава на рафта (#11228).
+
+        Ядрото слага всяка суровина на мястото на МО-то (Pre-Production)
+        при всяка смяна на `location_src_id` — и стъклото на монтажа щеше
+        да се върне в буфера, с пик.
+        """
+        res = super()._compute_location_id()
+        for move in self:
+            mo = move.raw_material_production_id
+            if not mo or move.state in ("done", "cancel"):
+                continue
+            raft = mo._staged_raft_location(move.product_id, move.operation_id)
+            if raft:
+                move.location_id = raft
+        return res
+
+    def _staged_shelf_status(self):
+        """Има ли материала на рафта за суровина на по-късна операция (за сведение).
+
+        'available' — резервиран или свободното количество на мястото му стига;
+        'expected' — прогнозата стига (идва покупка/трансфер); иначе 'short'.
+        """
+        self.ensure_one()
+        if self.state == "assigned":
+            return "available"
+        rounding = self.product_uom.rounding or 0.01
+        need = self.product_uom_qty - (self.quantity or 0.0)
+        free = self.product_id.with_context(location=self.location_id.id).free_qty
+        free = self.product_id.uom_id._compute_quantity(
+            free, self.product_uom, rounding_method="HALF-UP")
+        if float_compare(free, need, precision_rounding=rounding) >= 0:
+            return "available"
+        if float_compare(self.forecast_availability or 0.0, self.product_uom_qty,
+                         precision_rounding=rounding) >= 0:
+            return "expected"
+        return "short"
 
     def _staged_pin_offcut_lot(self):
         """Заковава остатъчния лот върху реда на движението.

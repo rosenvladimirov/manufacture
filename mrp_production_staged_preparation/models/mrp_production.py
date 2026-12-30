@@ -177,6 +177,70 @@ class MrpProduction(models.Model):
         """Стъклото (категория съдържа 'Glass') остава MTO — НЕ се swap-ва."""
         return "Glass" in (product.categ_id.complete_name or "")
 
+    # ── Първата операция (Любо, #11228, 10.12) ──────────────────────────
+    # „ПфП създава Pick Components САМО за материалите на ПЪРВАТА операция;
+    # ред без операция = първата (както при отказа на ПфП, ADR-0186).“
+    # Материалите на по-късните операции — стъклото на L Glazing (монтаж),
+    # L GlazingSF (остъкляване в цеха) — се изписват направо от рафта
+    # (lot_stock_id), без пик: на пода на цеха не им е мястото.
+    # Дотук стъклото на монтажа влизаше в PC още при потвърждаване, а
+    # „Подготви“ слагаше при него и обкова на остъкляването (WH/PC/00158).
+
+    def _staged_first_operation(self):
+        """Първата операция С МАТЕРИАЛИ: най-малка поредност, после id.
+
+        Само приложимите за продукта (``_skip_operation_line`` — архивирана
+        или за друг вариант не се брои). Решение на Любо (10.12, 2.36.2):
+        празна операция не се брои — „L Engineering“ (seq 10, без редове) на
+        рецепта 733 правеше всичките 20 материала на Production ALU в M001998
+        „по-късни“ и ги изкарваше от Pick Components. С материали е операция,
+        на която стои ред на рецептата или суровина на МО-то. Няма ли такава —
+        празно, т.е. всичко е първо (`_staged_is_first_operation`).
+        """
+        self.ensure_one()
+        operations = self.bom_id.operation_ids.filtered(
+            lambda o: not o._skip_operation_line(
+                self.product_id, self.never_product_template_attribute_value_ids))
+        with_materials = (
+            self.bom_id.bom_line_ids.operation_id
+            | self.move_raw_ids.filtered(
+                lambda m: m.state != "cancel").operation_id)
+        operations = operations.filtered(lambda o: o in with_materials)
+        return operations.sorted(lambda o: (o.sequence, o.id))[:1]
+
+    def _staged_is_first_operation(self, move_or_operation):
+        """Материалът на ПЪРВАТА операция ли е (ход или операция).
+
+        Без операция ⇒ първата. Рецепта без операции ⇒ всичко е първо.
+        Операция от друга рецепта (на кит) ⇒ първата — не знаем мястото ѝ в
+        тази, затова поведението остава старото (през ПфП).
+        """
+        self.ensure_one()
+        operation = move_or_operation
+        if operation and operation._name == "stock.move":
+            operation = operation.operation_id
+        if not operation:
+            return True
+        first = self._staged_first_operation()
+        if not first or operation.bom_id != self.bom_id:
+            return True
+        return operation == first
+
+    def _staged_raft_location(self, product, operation):
+        """Рафтът на склада за материал на по-късна операция, иначе False.
+
+        Само за staged МО: по-късната операция взима от рафта (lot_stock_id)
+        и преди, и след „Подготви“ — иначе ново движение (Update BoM, смяна
+        на количеството) пак би тръгнало от Pre-Production и би родило пик.
+        """
+        self.ensure_one()
+        if not self.staged_preparation_enabled:
+            return False
+        if self._staged_is_first_operation(operation):
+            return False
+        wh = self._staged_warehouse()
+        return wh.lot_stock_id if wh else False
+
     # ── Override: raw/finished move endpoints в intermediate фаза ────────
     # Не-стъклените raw moves → Stock→Production (1-step, make_to_stock):
     # резервират от WH/Stock, ордерпоинтът вижда търсенето, няма буфер-pick.
@@ -188,6 +252,22 @@ class MrpProduction(models.Model):
                              operation_id=False, bom_line=False):
         vals = super()._get_move_raw_values(
             product, product_uom_qty, product_uom, operation_id, bom_line)
+        # #11228: материал на по-късна операция — от рафта, без ПфП, във
+        # всяка фаза. Стъклото оставя начина на набавяне на ядрото (MTO от
+        # рафта, покупката се връзва направо към суровината); другото е MTS
+        # (виж stock.move._staged_keep_mts).
+        operation = operation_id
+        if not isinstance(operation, models.BaseModel):
+            operation = self.env["mrp.routing.workcenter"].browse(operation or [])
+        if not operation and bom_line:
+            operation = bom_line.operation_id
+        raft = self._staged_raft_location(product, operation)
+        if raft:
+            vals["location_id"] = raft.id
+            vals["warehouse_id"] = raft.warehouse_id.id
+            if not self._staged_is_glass(product):
+                vals["procure_method"] = "make_to_stock"
+            return vals
         if not self._staged_intermediate_active():
             return vals
         if self._staged_is_glass(product):
@@ -1484,6 +1564,51 @@ class MrpProduction(models.Model):
             lambda m: m.location_dest_id == pbm and m.picking_id
             and m.picking_id.state not in ("done", "cancel"))
 
+    def _compute_picking_ids(self):
+        """Поръчката вижда ПфП трансфера и когато редовете ѝ са слети в чужд.
+
+        В 19 ядрото намира трансферите на МО-то само по `production_group_id`
+        на движенията. След сливането на ПфП оцелелият ред носи групата на ЕДНА
+        поръчка ⇒ останалите губеха трансфера от бутона „Transfers“. Следата
+        към ПфП е `staged_pick_move_id` на консумациите — добавяме по нея.
+        Без поетапна подготовка следа няма ⇒ поведението е на ядрото.
+        """
+        super()._compute_picking_ids()
+        for order in self:
+            extra = (order.move_raw_ids.staged_pick_move_id.picking_id
+                     - order.picking_ids)
+            if extra:
+                order.picking_ids |= extra
+                order.delivery_count = len(order.picking_ids)
+
+    @api.model
+    def _staged_merge_pc_moves(self, picking):
+        """Слива редовете на ПфП трансфера до един на материал (+ лот).
+
+        Ключът `staged_pfp_merge` маха production_group_id, fen_root_lot_id и
+        date_deadline от distinct полетата САМО за това сливане (виж
+        `stock.move._merge_move_itemgetter`). forced_lot_ids и design_lot_id
+        остават ⇒ стъкла с различни лотове не се сливат.
+
+        Сумата по продукт не се променя; следата `staged_pick_move_id` се
+        пренасочва към оцелелия ред по-късно (`_staged_repoint_consumptions`).
+        Връща броя слети (изтрити) редове.
+        """
+        live = picking.move_ids.filtered(
+            lambda m: m.state not in ("done", "cancel", "draft"))
+        if len(live) == len(live.product_id):
+            return 0                      # нищо повторено — не пипаме резервацията
+        before = len(picking.move_ids)
+        picking.do_unreserve()
+        picking.move_ids.with_context(staged_pfp_merge=True)._merge_moves()
+        picking.action_assign()           # ре-резервация (+ forced_lot fill)
+        after = len(picking.move_ids)
+        _logger.info(
+            "Staged batch: ПфП %s — #724 merge: %d → %d движения "
+            "(%d продукта)", picking.name, before, after,
+            len(picking.move_ids.product_id))
+        return before - after
+
     @api.model
     def _staged_repoint_consumptions(self, pickings, consumptions):
         """Пренасочва следата на консумациите към живото движение на пика.
@@ -1515,6 +1640,128 @@ class MrpProduction(models.Model):
                 N.staged_pick_move_id = cand.id
                 prenasocheni |= N
         return prenasocheni
+
+    def _staged_pfp_scope(self, plan, offcut_plan):
+        """Кое движение ПфП води към буфера (#11228).
+
+        Материалът на първата операция (без операция = първата). Изключение —
+        прът от разкроя (свежият план или старите остатъци): разкроят е
+        сметнат за прътите на МО-то, целите пръти и остатъците пътуват с PC
+        към буфера. Прът, сложен на по-късна операция, пак минава през ПфП
+        (иначе остатъкът му остава в буфера без консумация, а консумацията —
+        от рафта по дробното количество) и това се казва в чатъра.
+        """
+        self.ensure_one()
+        cut_products = set(plan) | set(offcut_plan)
+        # Пръти на целия разкрой (Любо 10.12, реален случай 26-003658-1): разкроят е
+        # общ за партидата, а планът на МО-то носи само прътите, чийто „собственик“
+        # е то (`_staged_pattern_owner`). Прът на по-късна операция в МО, което не е
+        # собственик, оставаше на рафта и се изписваше оттам по дробното количество,
+        # докато целите пръти отиват в буфера с другото МО.
+        opt = self.staged_cutting_optimization_id
+        if opt and "bar_product_id" in opt.pattern_ids._fields:
+            cut_products |= set(opt.pattern_ids.bar_product_id)
+
+        def in_scope(move):
+            return (self._staged_is_first_operation(move)
+                    or move.product_id in cut_products)
+        return in_scope
+
+    # ── Материалите от рафта — за сведение (Любо, 10.12) ────────────────
+    # Материал на по-късна операция не влиза в Pick Components и в проверката
+    # за липси (ADR-0186). Отделен артикул, сложен в ЛогиКал на по-късна
+    # операция, иначе би излязъл от ПфП тихо. Тук се изрежда — без блок.
+
+    def _staged_shelf_rows(self, in_scope=None):
+        """Редовете, които ПфП оставя на рафта: по-късна операция, не прът от
+        разкроя, не стъкло (стъклото никога не е в подготвителния трансфер).
+
+        Връща [(ход, статус)] по реда на операциите; статус е
+        'available' / 'expected' / 'short' (`stock.move._staged_shelf_status`).
+        """
+        self.ensure_one()
+        if not self.staged_preparation_enabled:
+            return []
+        if in_scope is None:
+            in_scope = self._staged_pfp_scope(
+                self._staged_whole_bar_plan(), self._staged_offcut_plan())
+        moves = self.move_raw_ids.filtered(
+            lambda m: m.state not in ("done", "cancel")
+            and not self._staged_is_first_operation(m)
+            and not in_scope(m)
+            and not self._staged_is_glass(m.product_id))
+        moves = moves.sorted(lambda m: (
+            m.operation_id.sequence, m.operation_id.id,
+            m.product_id.display_name or "", m.id))
+        return [(move, move._staged_shelf_status()) for move in moves]
+
+    def _staged_shelf_status_label(self, status):
+        return {
+            "available": _("Available"),
+            "expected": _("Expected (incoming)"),
+            "short": _("Not available"),
+        }.get(status, status)
+
+    def _staged_shelf_html(self, rows, with_order=True):
+        """Таблицата с материалите от рафта — за прозореца и за бележката."""
+        if not rows:
+            return Markup("")
+        head = [_("Product"), _("Operation"), _("Quantity"), _("Availability")]
+        if with_order:
+            head.insert(0, _("Order"))
+        cells = Markup("").join(Markup("<th>%s</th>") % h for h in head)
+        body = Markup("")
+        for move, status in rows:
+            values = [
+                move.product_id.display_name,
+                move.operation_id.name or "",
+                "%s %s" % (move.product_uom_qty, move.product_uom.name),
+                self._staged_shelf_status_label(status),
+            ]
+            if with_order:
+                values.insert(0, move.raw_material_production_id.name)
+            body += Markup("<tr>%s</tr>") % Markup("").join(
+                Markup("<td>%s</td>") % v for v in values)
+        return Markup(
+            '<table class="table table-sm o_staged_shelf"><thead><tr>%s</tr>'
+            "</thead><tbody>%s</tbody></table>") % (cells, body)
+
+    def _staged_note_later_operations(self, in_scope):
+        """Бележка: кои материали на по-късни операции ПфП остави на рафта,
+        и кои пръти от разкроя са на по-късна операция, но пак минават."""
+        self.ensure_one()
+        live = self.move_raw_ids.filtered(
+            lambda m: m.state not in ("done", "cancel"))
+        later = live.filtered(lambda m: not self._staged_is_first_operation(m))
+        if not later:
+            return
+        bars = later.filtered(in_scope)
+        left = later - bars
+        if left:
+            # Любо 10.12: материал, преместен на по-късна операция (отделните
+            # материали на съпоставката в ЛогиКал), не изчезва тихо — бележката
+            # изрежда кой е, на коя операция и има ли го
+            body = Markup("%s") % _(
+                "Prepare for Production left %(count)s component line(s) of "
+                "later operations (%(operations)s) out of the preparation "
+                "transfer: they are consumed straight from %(location)s.",
+                count=len(left),
+                operations=", ".join(sorted(set(left.operation_id.mapped("name")))),
+                location=self._staged_warehouse().lot_stock_id.display_name,
+            )
+            rows = self._staged_shelf_rows(in_scope)
+            if rows:
+                body += Markup("<br/>%s") % _("From the shelf (glass not listed):")
+                body += self._staged_shelf_html(rows, with_order=False)
+            self.message_post(body=body)
+        if bars:
+            self.message_post(body=_(
+                "Bars of the cutting plan are set on a later operation "
+                "(%(products)s); they still go through the preparation "
+                "transfer, because the cutting plan sends whole bars and "
+                "remnants to the buffer.",
+                products=", ".join(sorted(set(bars.product_id.mapped("display_name")))),
+            ))
 
     def _staged_do_prepare(self, start=False):
         # Ядрото на стейджинга (материализация Стока→Pre-Production). ``start``
@@ -1582,11 +1829,20 @@ class MrpProduction(models.Model):
 
             # 3) Кандидати: не-стъклени raw moves, които на Confirm са 1-step
             #    Stock → Virtual-Production. Чупим при ДЕСНИЯ край (Virtual-Prod).
+            # #11228 (Любо, 10.12): САМО материалите на първата операция
+            # (без операция = първата). По-късните (L Glazing, L GlazingSF)
+            # остават от рафта, make_to_stock, без пик — PC/00158 носеше
+            # обкова на остъкляването при профилите. Изключение: прът от
+            # разкроя — виж `_staged_pfp_scope`.
+            _plan = production._staged_whole_bar_plan()
+            _offcut_plan = production._staged_offcut_plan()
+            in_scope = production._staged_pfp_scope(_plan, _offcut_plan)
             candidates = production.move_raw_ids.filtered(
                 lambda m: m.state not in ("done", "cancel")
                 and not self._staged_is_glass(m.product_id)
                 and m.location_dest_id == prod_loc
-                and m.location_id == wh.lot_stock_id)
+                and m.location_id == wh.lot_stock_id
+                and in_scope(m))
             # 🔑 ПОРЪЧКИ ОТ СНАБДЯВАНЕТО (11.09, мерено по WH/MO/01690 и 01691):
             # раждат се по СТАНДАРТНИЯ двустъпков път — суровините им излизат
             # направо с `location_id = Pre-Production`, в същата секунда като МО-то.
@@ -1602,12 +1858,13 @@ class MrpProduction(models.Model):
                 and not self._staged_is_glass(m.product_id)
                 and m.location_dest_id == prod_loc
                 and m.location_id == pbm)
+            # ⚠️ Тук БЕЗ `in_scope`: движение, вече родено в буфера, без пик
+            # чака вечно. Новите материали на по-късни операции се раждат на
+            # рафта (`_get_move_raw_values`), затова тук стигат само заварени.
 
             # Whole-bar A (Любо 157140): консумацията N зарежда ЦЕЛИ ФИЗИЧЕСКИ
-            # ПРЪТИ (метри) вместо дробния полезно×(1+loss). Свежият план + offcut
-            # планът се четат ВЕДНАГА (offcut-ите координират override-а).
-            _plan = production._staged_whole_bar_plan()
-            _offcut_plan = production._staged_offcut_plan()
+            # ПРЪТИ (метри) вместо дробния полезно×(1+loss). Свежият план +
+            # offcut планът се четат по-горе (преди кандидатите, #11228).
             # Изцяло от стари остатъци (в offcut-плана, но НЕ в свежия): цял
             # прът от склада не трябва. №93 (Любо, ТГ 167875): консумацията
             # (буфер → производство) СЕ РАЖДА, както за всеки прът — старият
@@ -1623,8 +1880,10 @@ class MrpProduction(models.Model):
             if not candidates and not v_bufera and not _offcut_plan:
                 prichina = _(
                     "no component move starts from stock — they are either "
-                    "already sourced elsewhere, or excluded as glass")
+                    "already sourced elsewhere, excluded as glass, or not on "
+                    "the first operation")
                 production._staged_note_no_transfer(prichina)
+            production._staged_note_later_operations(in_scope)
             # За всеки бар-продукт делим whole-bar метрите пропорционално на
             # кандидат-move-овете; последният поема rounding остатъка. Продукт
             # БЕЗ свеж план (стъкло/обков/ръчни/fully-offcut) → без override.
@@ -1876,22 +2135,16 @@ class MrpProduction(models.Model):
             if origins:
                 target.origin = ", ".join(origins)[:2000]
             others.filtered(lambda p: not p.move_ids).unlink()
-            # #724: сливаме и движенията per (продукт+лот). Унифицираме
-            # date_deadline (distinct поле — иначе блокира cross-MO merge).
-            deadlines = [d for d in target.move_ids.mapped("date_deadline") if d]
-            if deadlines:
-                target.move_ids.write({"date_deadline": min(deadlines)})
-            # _merge_moves пази forced_lot_ids разделно (forced_lot_multi distinct
-            # поле) → лот-tracked барове НЕ се сливат cross-lot; веригата M→N оцелява.
-            moves_before = len(target.move_ids)
-            target.do_unreserve()
-            target.move_ids._merge_moves()
-            target.action_assign()  # ре-резервация (+ forced_lot fill)
             _logger.info(
-                "Staged batch: %d PC пикинга → 1 агрегиран трансфер %s "
-                "(#724 merge: %d → %d движения)",
-                len(pc_pickings), target.name, moves_before,
-                len(target.move_ids))
+                "Staged batch: %d PC пикинга → 1 агрегиран трансфер %s",
+                len(pc_pickings), target.name)
+        # #724: един ред на материал в ПфП. 🔴 (09.12, Любо, dev19) Дотук
+        # сливането вървеше само при len(pc_pickings) > 1 — сложеше ли ядрото
+        # всичко в ЕДИН трансфер от самото начало (PC/00134), то изобщо не
+        # тръгваше. И когато тръгнеше, в 19 не сливаше нищо (PC/00131:
+        # „153 → 153“) — виж `_staged_merge_pc_moves`.
+        for _pk in pc_pickings.exists():
+            self._staged_merge_pc_moves(_pk)
 
         # ⬆️ КОЛКО ПРЪТА СЕ МЕСТЯТ — „каквото разкроят е планирал" (Росен +
         # Клаудио, 19.08). Планът знае РАЗПОЛОЖЕНИЕТО (кое парче на кой прът),
