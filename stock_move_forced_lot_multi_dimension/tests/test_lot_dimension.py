@@ -154,3 +154,36 @@ class TestLotDimension(TransactionCase):
         } for lot in a | b])
         # 2 / 0.5 + 2 / 1.0
         self.assertAlmostEqual(move.lot_pcs_qty, 6.0)
+
+    def test_picking_operations_prints_the_pieces(self):
+        """Влади, 07.12: „Picking Operations“ печата и бройките под количеството."""
+        wh = self.env["stock.warehouse"].search([("company_id", "=", self.env.company.id)], limit=1)
+        glass = self._lot(self.glass, "G-R", width=1000.0, height=500.0)
+        move = self._move(self.glass, 10.0, self.uom_m2, glass)
+        picking = self.env["stock.picking"].create({
+            "picking_type_id": wh.in_type_id.id,
+            "location_id": move.location_id.id, "location_dest_id": move.location_dest_id.id,
+        })
+        move.picking_id = picking
+        picking.action_confirm()
+        html = self.env["ir.actions.report"]._render_qweb_html(
+            "stock.action_report_picking", picking.ids)[0].decode()
+        self.assertIn("o_lot_pcs_qty", html, "бройките не са в отчета")
+        self.assertRegex(html, r"o_lot_pcs_qty[^>]*>\s*20\s*<span>pcs</span>")
+
+    def test_pieces_round_within_the_unit_precision(self):
+        """Влади, 07.12: стъклопакет 530×560 (0,2968 m²), количеството 0,30 m² е
+        закръглено — това е 1 бройка, не 1,01; 0,32 m² е грешка и остава дробно."""
+        glass = self._lot(self.glass, "G-530", width=530.0, height=560.0)
+        self.assertEqual(self._move(self.glass, 0.30, self.uom_m2, glass).lot_pcs_qty, 1.0)
+        pcs = self._move(self.glass, 0.32, self.uom_m2, glass).lot_pcs_qty
+        self.assertNotEqual(pcs, round(pcs), "голямото отклонение не бива да се закръгля")
+
+    def test_purchase_line_pieces_round_within_the_unit_precision(self):
+        """Същото и в реда на поръчката (Влади, 07.12)."""
+        glass = self._lot(self.glass, "G-530P", width=530.0, height=560.0)
+        line = self._line(self.glass, 0.30, self.uom_m2, forced_lot_ids=[(6, 0, glass.ids)])
+        self.assertEqual(line.lot_pcs_qty, 1.0)
+        line = self._line(self.glass, 0.32, self.uom_m2, forced_lot_ids=[(6, 0, glass.ids)])
+        self.assertNotEqual(line.lot_pcs_qty, round(line.lot_pcs_qty))
+
