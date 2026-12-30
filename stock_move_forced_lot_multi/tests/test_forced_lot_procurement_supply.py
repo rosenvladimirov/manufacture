@@ -446,3 +446,121 @@ class TestForcedLotProcurementSupply(TransactionCase):
             sum(self._po_lines().filtered(lambda l: l.order_id != po).mapped("product_qty")),
             4.0,
         )
+
+    # ------------------------------------------------------------ няколко лота
+    # Любо, #11228, т. 3: стъклото на позиция идва с до 6 лота на ред (ход
+    # 256513, M001863). Проверката искаше точно един лот — лот на склад или
+    # на отворена покупка се купуваше наново.
+
+    @staticmethod
+    def _by_lot(qtys):
+        """Делът на лота при разделянето на набавянето — по име на лота."""
+        def _fake(self, lot, procurement, po_split_count):
+            return qtys.get(lot.name, 0.0)
+        return patch.object(StockRule, "_get_split_qty_for_lot", _fake)
+
+    def _flsw_moves(self):
+        return self.env["stock.move"].search([
+            ("product_id", "=", self.product.id),
+            ("location_dest_id", "=", self.preprod.id),
+        ])
+
+    def _po_qty_by_lot(self):
+        res = {}
+        for line in self._po_lines():
+            self.assertEqual(len(line.forced_lot_ids), 1, "ред без лот или с няколко")
+            res[line.forced_lot_ids.name] = res.get(line.forced_lot_ids.name, 0.0) + line.product_qty
+        return res
+
+    def test_multi_lot_free_lot_is_not_bought(self):
+        """Лот A (4 от 10) е свободен на склад → отделен ход make_to_stock,
+        резервиран точно A; купува се само B (6). Сборът остава 10."""
+        self._put_in_stock(self.lot_a, 10.0)
+        move = self._move(10.0, self.lot_a | self.lot_b)
+        with self._by_lot({"FLSW-A": 4.0, "FLSW-B": 6.0}):
+            move._action_confirm()
+        moves = self._flsw_moves()
+        self.assertAlmostEqual(sum(moves.mapped("product_uom_qty")), 10.0)
+        covered = moves.filtered("forced_lot_reserve_only")
+        self.assertEqual(covered.forced_lot_ids, self.lot_a)
+        self.assertAlmostEqual(covered.product_uom_qty, 4.0)
+        self.assertEqual(covered.procure_method, "make_to_stock")
+        self.assertEqual(covered.state, "assigned")
+        self.assertEqual(covered.move_line_ids.lot_id, self.lot_a)
+        self.assertEqual(move.forced_lot_ids, self.lot_b)
+        self.assertEqual(move.procure_method, "make_to_order")
+        self.assertAlmostEqual(move.product_uom_qty, 6.0)
+        self.assertEqual(self._po_qty_by_lot(), {"FLSW-B": 6.0})
+
+    def test_multi_lot_partial_cover_buys_only_the_shortfall_of_the_lot(self):
+        """A: 1 от 4 на склад → 1 от склада, 3 се купуват за A (отделен MTO ход
+        с лот A), B непипнат остава на оригинала (6). Делението на набавянето
+        не купува целия дял на A наново."""
+        self._put_in_stock(self.lot_a, 1.0)
+        move = self._move(10.0, self.lot_a | self.lot_b)
+        with self._by_lot({"FLSW-A": 4.0, "FLSW-B": 6.0}):
+            move._action_confirm()
+        moves = self._flsw_moves()
+        self.assertEqual(len(moves), 3)
+        self.assertAlmostEqual(sum(moves.mapped("product_uom_qty")), 10.0)
+        self.assertEqual(move.forced_lot_ids, self.lot_b)
+        self.assertAlmostEqual(move.product_uom_qty, 6.0)
+        a_mto = moves.filtered(
+            lambda m: m.forced_lot_ids == self.lot_a and m.procure_method == "make_to_order")
+        self.assertAlmostEqual(a_mto.product_uom_qty, 3.0)
+        self.assertEqual(self._po_qty_by_lot(), {"FLSW-A": 3.0, "FLSW-B": 6.0})
+
+    def test_multi_lot_all_covered_buys_nothing(self):
+        """И двата лота са на склад → нищо не се купува, два хода по лот,
+        оригиналът поема последния."""
+        self._put_in_stock(self.lot_a, 4.0)
+        self._put_in_stock(self.lot_b, 6.0)
+        move = self._move(10.0, self.lot_a | self.lot_b)
+        with self._by_lot({"FLSW-A": 4.0, "FLSW-B": 6.0}):
+            move._action_confirm()
+        moves = self._flsw_moves()
+        self.assertFalse(self._po_lines())
+        self.assertEqual(len(moves), 2)
+        self.assertTrue(all(len(m.forced_lot_ids) == 1 for m in moves))
+        self.assertTrue(all(m.procure_method == "make_to_stock" for m in moves))
+        self.assertAlmostEqual(sum(moves.mapped("product_uom_qty")), 10.0)
+        self.assertEqual(set(moves.mapped("state")), {"assigned"})
+
+    def test_multi_lot_open_purchase_of_a_lot_is_not_bought_again(self):
+        """Лот B е на отворена покупка (излишък 6) → частта на B се закача към
+        реда ѝ, нов ред за B няма; купува се само A."""
+        po = self._rfq(6.0, self.lot_b)
+        move = self._move(10.0, self.lot_a | self.lot_b)
+        with self._by_lot({"FLSW-A": 4.0, "FLSW-B": 6.0}):
+            move._action_confirm()
+        b_move = self._flsw_moves().filtered(lambda m: m.forced_lot_ids == self.lot_b)
+        self.assertEqual(b_move.procure_method, "make_to_stock")
+        self.assertIn(b_move, po.order_line.move_dest_ids)
+        self.assertEqual(move.forced_lot_ids, self.lot_a)
+        self.assertEqual(self._po_qty_by_lot(), {"FLSW-A": 4.0, "FLSW-B": 6.0})
+        b_lines = self._po_lines().filtered(lambda l: l.forced_lot_ids == self.lot_b)
+        self.assertEqual(len(b_lines), 1)
+        self.assertAlmostEqual(b_lines.product_qty, 6.0)
+
+    def test_multi_lot_shares_that_do_not_match_the_demand_change_nothing(self):
+        """Дяловете (4 + 2) не стигат търсенето (10) → не се знае чия е нуждата:
+        ходът не се пипа, набавя се както досега."""
+        self._put_in_stock(self.lot_a, 10.0)
+        move = self._move(10.0, self.lot_a | self.lot_b)
+        with self._by_lot({"FLSW-A": 4.0, "FLSW-B": 2.0}):
+            move._action_confirm()
+        self.assertEqual(len(self._flsw_moves()), 1)
+        self.assertEqual(move.forced_lot_ids, self.lot_a | self.lot_b)
+        self.assertEqual(move.procure_method, "make_to_order")
+        self.assertAlmostEqual(sum(self._po_lines().mapped("product_qty")), 10.0)
+
+    def test_multi_lot_with_a_lot_that_does_not_split_changes_nothing(self):
+        """Лот без po_split / force_split се набавя с родителя — ходът не се пипа."""
+        lot_c = self.env["stock.lot"].create({
+            "name": "FLSW-C", "product_id": self.product.id})
+        self._put_in_stock(self.lot_a, 10.0)
+        move = self._move(10.0, self.lot_a | lot_c)
+        with self._by_lot({"FLSW-A": 4.0, "FLSW-C": 6.0}):
+            move._action_confirm()
+        self.assertEqual(len(self._flsw_moves()), 1)
+        self.assertEqual(move.procure_method, "make_to_order")
