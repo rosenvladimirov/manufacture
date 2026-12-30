@@ -4,7 +4,7 @@
 {
     "name": "Stock Move Forced Lot Multi",
     "summary": "Force multiple lots on stock moves from MO to PO",
-    "version": "19.0.4.5.0",
+    "version": "19.0.4.8.1",
     "category": "Warehouse Management",
     "website": "https://github.com/rosenvladimirov/manufacture",
     "author": "Rosen Vladimirov, Terraros Commerce Ltd., Odoo Community Association (OCA)",
@@ -26,5 +26,6 @@
         "views/mrp_production_views.xml",
         "views/stock_orderpoint_views.xml",
         "views/mrp_bom_views.xml",
+        "views/product_template_views.xml",
     ],
 }

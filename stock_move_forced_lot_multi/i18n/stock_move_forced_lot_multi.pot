@@ -290,6 +290,19 @@ msgid "Requested quantity used when generating the separate procurement (only wh
 msgstr ""
 
 #. module: stock_move_forced_lot_multi
+#: model:ir.model.fields,field_description:stock_move_forced_lot_multi.field_stock_move__forced_lot_reserve_only
+msgid "Reserve Forced Lots Only"
+msgstr ""
+
+#. module: stock_move_forced_lot_multi
+#: model:ir.model.fields,help:stock_move_forced_lot_multi.field_stock_move__forced_lot_reserve_only
+msgid ""
+"Set when the move takes its forced lot from stock or from an open purchase "
+"instead of buying it again. The reservation then takes only the forced lots "
+"of the move."
+msgstr ""
+
+#. module: stock_move_forced_lot_multi
 #: model:ir.model.fields,field_description:stock_move_forced_lot_multi.field_stock_lot__split_buffer_qty
 msgid "Split Buffer Qty"
 msgstr ""

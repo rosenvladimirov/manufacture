@@ -48,36 +48,6 @@ class PurchaseOrderLine(models.Model):
             return False
         return uom._has_common_reference(ref_uom)
 
-    @api.model
-    def _prepare_purchase_order_line_from_procurement(
-        self, product_id, product_qty, product_uom, location_dest_id,
-        name, origin, company_id, values, po,
-    ):
-        """SET product_qty = lot total m² при създаване на нова PO линия за
-        po_split лотове.
-
-        Симетричен с stock.rule._update_purchase_order_line override-а:
-        и двете точки (нова линия + update съществуваща) трябва да се
-        държат идентично, иначе първият procurement би създал линия с
-        procurement_qty, а следващите ще я set-ват към lot total — race
-        според реда на confirmation.
-        """
-        vals = super()._prepare_purchase_order_line_from_procurement(
-            product_id, product_qty, product_uom, location_dest_id,
-            name, origin, company_id, values, po,
-        )
-        forced_lot_ids = values.get("forced_lot_ids")
-        if not forced_lot_ids:
-            return vals
-        if hasattr(forced_lot_ids, "_name"):
-            lots = forced_lot_ids
-        else:
-            lots = self.env["stock.lot"].browse(list(forced_lot_ids))
-        total_area = self.env["stock.rule"]._po_split_total_area(lots)
-        if total_area is not None:
-            vals["product_qty"] = total_area
-        return vals
-
     @api.depends(
         "product_qty",
         "product_uom_id",
@@ -133,7 +103,10 @@ class PurchaseOrderLine(models.Model):
                 continue
 
             if self._uom_is_related(line.product_uom_id, meter_uom):
-                bar_length_m = lot_width / 1000 if lot_width else 0.0
+                # прътът няма ширина — дължината му е на лота (Любо 08.12, P00288)
+                lengths = {lot._pcs_length_mm() for lot in line.forced_lot_ids} - {0.0}
+                length_mm = lengths.pop() if len(lengths) == 1 else lot_width
+                bar_length_m = length_mm / 1000 if length_mm else 0.0
                 if not bar_length_m:
                     line.lot_pcs_qty = 0.0
                     continue

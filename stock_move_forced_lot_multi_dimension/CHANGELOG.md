@@ -1,5 +1,32 @@
 # Changelog
 
+## [19.0.1.4.1] - 2026-12-08
+
+### Fixed
+- „Бройки (изч.)“ при пръти в метри: лотът на пръта (напр. „6000“ на армировката) няма
+  ширина, а само дължина на пръта (`bar_length_mm` от разкроя) — бройките стояха 0 и в реда
+  на покупката, и в хода. Сега в метри важи ширината, а без нея — дължината на пръта
+  (P00288: 1 бъндъл = 54 м ÷ 6 м = 9 бр.). Любо 08.12. Без миграция.
+
+## 19.0.1.4.0 (2026-12-08)
+
+### Changed
+- `po_split` lots: a NEW purchase line keeps the procured quantity (the
+  shortfall after free stock / open purchases, see
+  `stock_move_forced_lot_multi` 19.0.4.6.0) instead of being SET to the lot
+  total area. Merging into an existing line accumulates, capped by the lot
+  total area (an existing line above the cap is not reduced) — only when the
+  area comes from usage records of every lot; on the `final_quantity`
+  fallback (counts fewer pieces) there is no cap. Before, every
+  purchase of the lot was forced to the whole lot (Teolino dev19, 08.12,
+  S26-003564-2 → P00160).
+
+### Added
+- Tests `tests/test_po_split_procurement.py` (4): one line with the lot and
+  no line without lot for a pick without LogiKal position, new line = the
+  procured quantity, merge capped by the usage lot total, no cap on the
+  `final_quantity` fallback.
+
 ## 19.0.1.3.0 (2026-11-14)
 
 ### Added
